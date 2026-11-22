@@ -3,7 +3,7 @@ local addonName = ...
 local WCH = _G.CrateScout
 
 WCH.Name = addonName
-WCH.Version = "0.1.0"
+WCH.Version = "1.0.0"
 
 -- Debug mode
 WCH.DebugMode = false

@@ -787,6 +787,12 @@ function UI:CreateSettingsPanel(frame, sections)
     StylePanel(panel, THEME.surface[1], THEME.surface[2], THEME.surface[3], 1)
     self.SettingsPanel = panel
 
+    local version = CreateText(panel, "", 12)
+    version:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 9)
+    version:SetJustifyH("RIGHT")
+    version:SetTextColor(unpack(THEME.muted))
+    self.SettingsVersion = version
+
     local function Label(text, size, offset)
         local label = CreateLocalizedText(panel, text, size)
         label:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -offset)
@@ -888,6 +894,7 @@ end
 
 function UI:RefreshSettings()
     local settings = WCH:GetUISettings()
+    self.SettingsVersion:SetText(WCH:L("Version %s", WCH.Version))
     ApplyInterfaceFont(self.SettingsLanguage.Text or self.SettingsLanguage:GetFontString())
     self.SettingsLanguage:OverrideText(WCH:L(LANGUAGE_LABELS[WCH.Language]))
     self.SettingsMinimap:SetText(WCH:L(settings.minimapHidden and "Show minimap button" or "Hide minimap button"))
