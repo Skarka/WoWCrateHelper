@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Crate Scout
+## IconTexture: Interface\AddOns\CrateScout\Media\AddonIcon.tga
+## Notes: Waylaid Crate price calculator
+## Notes-ruRU: Цены на материалы для ящиков с припасами
+## Notes-zhCN: 查询补给箱所需材料的拍卖行价格
+## Author: Custom
+## Version: 0.1.0
+## SavedVariables: CrateScoutDB
+
+Database.lua
+Rewards.lua
+Localization.lua
+SavedVariables.lua
+Auction.lua
+Core.lua
+Interface.lua
