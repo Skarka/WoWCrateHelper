@@ -35,7 +35,7 @@ local SIDEBAR_WIDTH = 155
 local REWARDS_SIDEBAR_WIDTH = 185
 local SECTION_BUTTON_HEIGHT = 28
 local SECTION_BUTTON_GAP = 5
-local SECTIONS_HEIGHT = 3 * SECTION_BUTTON_HEIGHT + 2 * SECTION_BUTTON_GAP + 15
+local SECTIONS_HEIGHT = 4 * SECTION_BUTTON_HEIGHT + 3 * SECTION_BUTTON_GAP + 15
 local SUMMARY_ACTION_WIDTH = 236
 local SUMMARY_SIDE_INSET = 8
 local DEFAULT_SUMMARY_SORT_COLUMN = "UnitReward"
@@ -433,12 +433,18 @@ function UI:CreateWindow()
     AddNavigationIcon(rewardsSection, "Interface/Icons/INV_Misc_Gift_01")
     rewardsSection:SetScript("OnClick", function() UI:SetPage("Rewards") end)
     self.RewardsSectionButton = rewardsSection
+    local reputationSection = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Reputation")
+    reputationSection:SetPoint("TOPLEFT", rewardsSection, "BOTTOMLEFT", 0, -SECTION_BUTTON_GAP)
+    AddNavigationIcon(reputationSection, "Interface/Icons/INV_Misc_Note_01")
+    reputationSection:SetScript("OnClick", function() UI:SetPage("Reputation") end)
+    self.ReputationSectionButton = reputationSection
     local settingsSection = CreateLocalizedButton(frame, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Settings")
     AddNavigationIcon(settingsSection, "Interface/Icons/INV_Misc_Gear_01")
     settingsSection:SetScript("OnClick", function() UI:SetPage("Settings") end)
     self.SettingsSectionButton = settingsSection
     self:CreateRewardsPanel(frame, sections, AddNavigationIcon)
     self:CreateSettingsPanel(frame, sections)
+    self:CreateReputationPanel(frame, sections)
 
     -- Levels are local to the crate section.
     local tabsPanel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -571,6 +577,12 @@ function UI:CreateWindow()
     self.RewardLabel = CreateText(right, "", 13)
     self.RewardText = CreateText(right, "", 13)
     self.RewardIcon = CreateIconButton(right, 16, "currency", 3402)
+    self.RewardIcon:HookScript("OnEnter", function()
+        if GameTooltip and GameTooltip:IsOwned(self.RewardIcon) then
+            GameTooltip:AddLine(WCH:L("Filled crates award Merchant's Favor. Ordinary crate turn-ins grant no reputation."), THEME.muted[1], THEME.muted[2], THEME.muted[3], true)
+            GameTooltip:Show()
+        end
+    end)
     self.RewardIcon:Hide()
 
     self.PurchaseTotalLabel = CreateText(right, "", 13)
@@ -664,6 +676,17 @@ function UI:CreateWindow()
     end)
     self.ResizeButton = resize
 
+    table.insert(UISpecialFrames, frame:GetName())
+    frame:SetScript("OnHide", function()
+        self:ResetSummarySort()
+        self.RewardSort.key = DEFAULT_REWARD_SORT_COLUMN
+        self.RewardSort.descending = false
+        self.ReagentSort.key = DEFAULT_REAGENT_SORT_COLUMN
+        self.ReagentSort.descending = false
+        self.RewardScroll:SetVerticalScroll(0)
+        self.ReagentScroll:SetVerticalScroll(0)
+    end)
+
     self:LayoutPanels(frame:GetWidth(), frame:GetHeight())
     self:Refresh()
 end
@@ -683,12 +706,14 @@ function UI:LayoutPanels(width, height)
     self.SummarySectionButton:SetWidth(sectionsWidth - 12)
     self.CratesSectionButton:SetWidth(sectionsWidth - 12)
     self.RewardsSectionButton:SetWidth(sectionsWidth - 12)
+    self.ReputationSectionButton:SetWidth(sectionsWidth - 12)
     self.SettingsSectionButton:SetWidth(sectionsWidth - 12)
     self.TabsPanel:SetWidth(tabPanelWidth)
     self.LeftPanel:SetWidth(leftWidth)
     self.RewardCategoriesPanel:SetWidth(REWARDS_SIDEBAR_WIDTH)
     self.RightPanel:SetSize(rightWidth, panelHeight)
     self.SummaryPanel:SetSize(summaryWidth, panelHeight + 42)
+    self.ReputationPanel:SetSize(rightWidth, panelHeight + 42)
     self.SettingsPanel:SetSize(rightWidth, panelHeight + 42)
     self.RewardsPanel:SetSize(rewardsWidth, panelHeight + 42)
     self:LayoutRewards(rewardsWidth)
@@ -764,6 +789,7 @@ function UI:LayoutPanels(width, height)
     local showingCrates = self.Page == "Details"
     self.SummaryPanel:SetShown(self.Page == "Summary")
     self.RewardsPanel:SetShown(showingRewards)
+    self.ReputationPanel:SetShown(self.Page == "Reputation")
     self.SettingsPanel:SetShown(self.Page == "Settings")
     self.RewardCategoriesPanel:SetShown(showingRewards)
     self.TabsPanel:SetShown(showingCrates)
@@ -771,11 +797,302 @@ function UI:LayoutPanels(width, height)
     self.RightPanel:SetShown(showingCrates)
 end
 
+local REP_RANKS = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+local CRATE_REPUTATION_NOTE = "Filled crates award Merchant's Favor. Ordinary crate turn-ins grant no reputation."
+
+local function GetTextWidth(fontString)
+    if fontString.GetUnboundedStringWidth then
+        return fontString:GetUnboundedStringWidth()
+    end
+    return fontString:GetStringWidth()
+end
+
+local REP_COLUMN_GAP, REP_ROW_INSET = 10, 8
+
+local function LayoutReputationTable(panel)
+    local width = panel.TableScroll:GetWidth()
+    if width < 1 then return end
+    panel.TableContent:SetWidth(width)
+    local methodWidth = math.min(220, math.max(156, math.floor(width * 0.23)))
+    local pointsWidth = 0
+    for _, row in ipairs(panel.Rows) do
+        pointsWidth = math.max(pointsWidth, GetTextWidth(row.Points))
+    end
+    pointsWidth = math.ceil(pointsWidth) + 4
+    local hintWidth = math.max(1, width - 2 * REP_ROW_INSET - 2 * REP_COLUMN_GAP - methodWidth - pointsWidth)
+    local height = 0
+    for _, row in ipairs(panel.Rows) do
+        row:SetWidth(width)
+        row.Method:SetWidth(methodWidth)
+        row.Points:SetWidth(pointsWidth)
+        row.Hint:SetWidth(hintWidth)
+        local linesHeight = math.max(row.Method:GetStringHeight(), row.Points:GetStringHeight(), row.Hint:GetStringHeight())
+        local rowHeight = math.max(row.MinHeight, math.ceil(linesHeight) + 10)
+        row:SetHeight(rowHeight)
+        height = height + rowHeight + 2
+    end
+    panel.Note:SetWidth(width)
+    panel.TableContent:SetHeight(height - 2 + 9 + math.ceil(panel.Note:GetStringHeight()) + 2)
+    UpdateScrollBarVisibility(panel.TableScroll, panel.TableContent)
+end
+
+local function GetFavorIcon()
+    if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+        local info = C_CurrencyInfo.GetCurrencyInfo(3402)
+        if info and info.iconFileID then return info.iconFileID end
+    end
+    if GetCurrencyInfo then
+        local _, _, icon = GetCurrencyInfo(3402)
+        if icon then return icon end
+    end
+end
+
+local function GetReputationItemLink(itemID, key)
+    local name = WCH:L(key)
+    local link = GetItemLink(itemID, name)
+    if GAME_LOCALE == WCH.Locale then return link end
+    -- Keep the game's item payload and quality color when replacing its caption.
+    return (link:gsub("|h%[.-%]|h", function() return "|h[" .. name .. "]|h" end, 1))
+end
+
+local function GetReceiptVendorName(camp, inPurchaseText)
+    if WCH.Locale == "ruRU" then
+        return inPurchaseText and camp.vendorRuGenitive or camp.vendorRu
+    end
+    return WCH:L(camp.vendor)
+end
+
+function UI:CreateReputationPanel(frame, sections)
+    local panel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    panel:SetPoint("TOPLEFT", sections, "TOPRIGHT", 10, 0)
+    StylePanel(panel, THEME.surface[1], THEME.surface[2], THEME.surface[3], 1)
+    self.ReputationPanel = panel
+
+    local title = CreateLocalizedText(panel, "Reputation", 21)
+    title:SetPoint("TOPLEFT", 12, -10)
+    panel.Emblem = panel:CreateTexture(nil, "ARTWORK")
+    panel.Emblem:SetSize(20, 20)
+    panel.Emblem:SetTexCoord(0, 0.65, 0, 0.65)
+    panel.Emblem:SetPoint("TOPLEFT", 12, -38)
+    panel.Camp = CreateText(panel, "", 16)
+    panel.Camp:SetPoint("LEFT", panel.Emblem, "RIGHT", 4, 0)
+    panel.Rank = CreateText(panel, "", 14)
+    panel.Rank:SetPoint("TOPLEFT", 12, -67)
+    panel.Points = CreateText(panel, "", 14)
+    panel.Points:SetPoint("TOPRIGHT", -12, -67)
+
+    panel.Bar = CreateFrame("StatusBar", nil, panel)
+    panel.Bar:SetPoint("TOPLEFT", 12, -88)
+    panel.Bar:SetPoint("TOPRIGHT", -12, -88)
+    panel.Bar:SetHeight(6)
+    panel.Bar:SetStatusBarTexture("Interface/Buttons/WHITE8X8")
+    panel.Bar:SetStatusBarColor(unpack(THEME.green))
+    local track = panel.Bar:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints()
+    track:SetColorTexture(unpack(THEME.border))
+    panel.Remaining = CreateText(panel, "", 12)
+    panel.Remaining:SetPoint("TOPLEFT", panel.Bar, "BOTTOMLEFT", 0, -6)
+    panel.Gain = CreateText(panel, "", 12)
+    panel.Gain:SetPoint("TOPRIGHT", panel.Bar, "BOTTOMRIGHT", 0, -6)
+    panel.Remaining:SetTextColor(unpack(THEME.muted))
+    panel.Gain:SetTextColor(unpack(THEME.muted))
+
+    local heading = CreateLocalizedText(panel, "How to earn reputation", 15)
+    heading:SetPoint("TOPLEFT", 12, -129)
+    local scroll = CreateFrame("ScrollFrame", "WCH_ReputationScroll", panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 12, -153)
+    scroll:SetPoint("BOTTOMRIGHT", -26, 8)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(1, 1)
+    scroll:SetScrollChild(content)
+    panel.TableScroll, panel.TableContent = scroll, content
+    panel.Rows = {}
+
+    local function Row(previous, height, color, method, points, hint)
+        local row = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        if previous then
+            row:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -2)
+        else
+            row:SetPoint("TOPLEFT", content, "TOPLEFT")
+        end
+        row.MinHeight = height
+        StylePanel(row, color[1], color[2], color[3], 1)
+        local function Cell(key, preceding)
+            local text = CreateLocalizedText(row, key, 13)
+            if preceding then
+                text:SetPoint("LEFT", preceding, "RIGHT", REP_COLUMN_GAP, 0)
+            else
+                text:SetPoint("LEFT", row, "LEFT", REP_ROW_INSET, 0)
+            end
+            text:SetJustifyH("LEFT")
+            text:SetWordWrap(true)
+            text:SetMaxLines(0)
+            return text
+        end
+        row.Method = Cell(method)
+        row.Points = Cell(points, row.Method)
+        row.Hint = Cell(hint, row.Points)
+        panel.Rows[#panel.Rows + 1] = row
+        return row
+    end
+    local header = Row(nil, 25, THEME.sidebar, "Method", "Reputation points", "What to do")
+    local pointsHeader = CreateFrame("Frame", nil, header)
+    pointsHeader:SetAllPoints(header.Points)
+    pointsHeader:EnableMouse(true)
+    pointsHeader:SetScript("OnEnter", function(owner)
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+        GameTooltip:SetText(WCH:L("Rewards are shown before character bonuses."))
+        GameTooltip:Show()
+    end)
+    pointsHeader:SetScript("OnLeave", function(owner)
+        if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+    end)
+    panel.LabelRow = Row(header, 42, THEME.raised, "First crate’s shipping label", "+2 000", "")
+    panel.WritRow = Row(panel.LabelRow, 42, THEME.surface, "Craftsman's writs", "+75 / 125 / 200", "")
+    panel.ReturnRow = Row(panel.WritRow, 42, THEME.raised, "Empty crate with a receipt", "+50", "")
+    local originalStrata
+    local hookedMap
+    local function OpenWaypointMap(mapID)
+        if C_Map.OpenWorldMap then
+            C_Map.OpenWorldMap(mapID)
+        elseif OpenWorldMap then
+            OpenWorldMap(mapID)
+        elseif ShowWorldMap and WorldMapFrame and WorldMapFrame.SetMapID then
+            ShowWorldMap()
+            WorldMapFrame:SetMapID(mapID)
+        end
+
+        if WorldMapFrame and WorldMapFrame:IsShown() then
+            if hookedMap ~= WorldMapFrame then
+                hookedMap = WorldMapFrame
+                hookedMap:HookScript("OnHide", function()
+                    if originalStrata then
+                        frame:SetFrameStrata(originalStrata)
+                        originalStrata = nil
+                    end
+                end)
+            end
+            originalStrata = originalStrata or frame:GetFrameStrata()
+            frame:SetFrameStrata("LOW")
+        end
+    end
+    for _, row in ipairs({panel.LabelRow, panel.WritRow, panel.ReturnRow}) do
+        row:SetHyperlinksEnabled(true)
+        row:SetScript("OnHyperlinkClick", function(owner, link, text, button)
+            if link:match("^item:") or link == "currency:3402" then
+                SetItemRef(link, text, button)
+            elseif (link == "cratescout:vendor" or link == "cratescout:recipient") and button == "LeftButton" then
+                local camp = panel.CampData
+                if not camp then return end
+                local name, x, y
+                if link == "cratescout:recipient" then
+                    name, x, y = WCH:L(camp.recipient), camp.recipientX, camp.recipientY
+                else
+                    name, x, y = GetReceiptVendorName(camp), camp.x, camp.y
+                end
+                if C_Map.CanSetUserWaypointOnMap(camp.map) then
+                    local point = UiMapPoint.CreateFromCoordinates(camp.map, x, y)
+                    if C_Map.SetUserWaypoint(point) ~= false then
+                        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                            C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+                        end
+                        OpenWaypointMap(camp.map)
+                        return
+                    end
+                end
+                WCH:Print(WCH:L("Waypoint unavailable (%s, %.1f, %.1f).", name, x * 100, y * 100))
+            end
+        end)
+        row:SetScript("OnHyperlinkEnter", function(owner, link)
+            GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
+            if link == "cratescout:vendor" then
+                GameTooltip:SetText(WCH:L("Click to open the map at the vendor."))
+            elseif link == "cratescout:recipient" then
+                GameTooltip:SetText(WCH:L("Click to open the map at the turn-in location."))
+            else
+                GameTooltip:SetHyperlink(link)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnHyperlinkLeave", function(owner)
+            if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+        end)
+    end
+    local note = CreateLocalizedText(content, CRATE_REPUTATION_NOTE, 12)
+    panel.Note = note
+    note:SetPoint("TOPLEFT", panel.ReturnRow, "BOTTOMLEFT", 0, -9)
+    note:SetJustifyH("LEFT")
+    note:SetWordWrap(true)
+    note:SetTextColor(unpack(THEME.muted))
+    scroll:HookScript("OnSizeChanged", function() LayoutReputationTable(panel) end)
+    panel:SetScript("OnShow", function() LayoutReputationTable(panel) end)
+end
+
+function UI:RefreshReputation()
+    local panel = self.ReputationPanel
+    local camp, side, data, gain = WCH:GetTradeReputation()
+    panel.Emblem:SetTexture(side and ("Interface/TargetingFrame/UI-PVP-" .. side))
+    panel.Camp:SetText(camp and WCH:L(camp.name) or "")
+    panel.Rank:SetText(data and WCH:L(REP_RANKS[data.reaction]) or WCH:L("Reputation unavailable"))
+    panel.Gain:SetText(gain and WCH:L("This session: %+d", gain) or "")
+    local points, span = 0, 1
+    local progress, remaining = "", ""
+    if data then
+        if data.reaction == 8 then
+            points, remaining = 1, WCH:L("Highest rank reached")
+        else
+            span = math.max(1, data.nextReactionThreshold - data.currentReactionThreshold)
+            points = math.max(0, math.min(span, data.currentStanding - data.currentReactionThreshold))
+            progress = string.format("%d / %d", points, span)
+            remaining = WCH:L("Next rank: %s (%d remaining)", WCH:L(REP_RANKS[data.reaction + 1]), span - points)
+        end
+    end
+    panel.Bar:SetMinMaxValues(0, span)
+    panel.Bar:SetValue(points)
+    panel.Points:SetText(progress)
+    panel.Remaining:SetText(remaining)
+    panel.CampData = camp
+    local labelHint, hint = "—", "—"
+    if camp then
+        local label = GetReputationItemLink(camp.labelItem, "Shipping Label")
+        labelHint = WCH:L("Your first filled crate gives you %s. Use it to start the one-time reputation quest.", label)
+        local done = C_QuestLog.IsQuestFlaggedCompleted(camp.labelQuest)
+        local recipient = "|cffffb347|Hcratescout:recipient|h[" .. WCH:L(camp.recipient) .. "]|h|r"
+        labelHint = labelHint .. " " .. (done and WCH:L("Quest already completed.") or WCH:L("Deliver the label to %s.", recipient))
+        local vendor = "|cffffb347|Hcratescout:vendor|h[" .. GetReceiptVendorName(camp, true) .. "]|h|r"
+        local icon = GetFavorIcon() or "Interface/Icons/INV_Misc_Coin_01"
+        local favor = string.format("|Hcurrency:3402|h|T%s:14:14|t|h", tostring(icon))
+        hint = WCH:L("Once you reach Friendly, buy a forged receipt from %s for 15 %s. Attach it to an empty crate and take the crate to %s.", vendor, favor, recipient)
+    end
+    panel.LabelRow.Hint:SetText(labelHint)
+    panel.WritRow.Hint:SetText(WCH:L("Open %s, %s or %s to receive a random crafting order of that tier. Complete the order to earn reputation.",
+        GetReputationItemLink(262888, "Sealed Journeyman's Writ"),
+        GetReputationItemLink(262889, "Sealed Expert's Writ"),
+        GetReputationItemLink(262890, "Sealed Artisan's Writ")))
+    if data and data.reaction >= 5 then
+        local cheapest, price
+        for _, crate in ipairs(WCH.Crates) do
+            local cost = WCH:GetSavedPrice(crate.name, crate.itemID)
+            if type(cost) == "number" and cost > 0 and (not price or cost < price) then
+                cheapest, price = crate, cost
+            end
+        end
+        if cheapest then
+            local name = WCH:L(cheapest.name)
+            if GAME_LOCALE == WCH.Locale then name = WCH:GetLocalizedItemName(cheapest.itemID, name) end
+            hint = hint .. "\n" .. WCH:L("Lowest saved price: %s — %s", name, FormatCopper(price))
+        end
+    end
+    panel.ReturnRow.Hint:SetText(hint)
+    LayoutReputationTable(panel)
+end
+
 local START_PAGES = {
     { key = "Last", label = "Last opened", width = 154 },
     { key = "Summary", label = "Statistics", width = 100 },
     { key = "Details", label = "Crates", width = 86 },
     { key = "Rewards", label = "Rewards", width = 92 },
+    { key = "Reputation", label = "Reputation", width = 102 },
 }
 
 local LANGUAGE_CHOICES = { "auto", "ruRU", "enUS", "zhCN" }
@@ -919,17 +1236,6 @@ local function GetItemIcon(itemID)
     return icon
 end
 
-local function GetFavorIcon()
-    if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
-        local info = C_CurrencyInfo.GetCurrencyInfo(3402)
-        if info and info.iconFileID then return info.iconFileID end
-    end
-    if GetCurrencyInfo then
-        local _, _, icon = GetCurrencyInfo(3402)
-        if icon then return icon end
-    end
-end
-
 local REWARD_ROW_HEIGHT = 40
 local REWARD_TABLE_LEFT_INSET = 8
 local REWARD_TABLE_RIGHT_INSET = 26
@@ -1046,13 +1352,23 @@ function UI:CreateRewardsPanel(frame, sections, addNavigationIcon)
     local categoryTitle = CreateLocalizedText(categories, "Reward categories", 13)
     categoryTitle:SetPoint("TOPLEFT", 5, -5)
 
+    local categoryScroll = CreateFrame("ScrollFrame", nil, categories)
+    categoryScroll:SetPoint("TOPLEFT", categories, "TOPLEFT", 5, -30)
+    categoryScroll:SetPoint("BOTTOMRIGHT", categories, "BOTTOMRIGHT", -5, 4)
+    local categoryList = CreateFrame("Frame", nil, categoryScroll)
+    categoryList:SetSize(REWARDS_SIDEBAR_WIDTH - 10, #WCH.FavorRewardGroups * 24 - 2)
+    categoryScroll:SetScrollChild(categoryList)
+    categoryScroll:EnableMouseWheel(true)
+    categoryScroll:SetScript("OnMouseWheel", function(scroll, delta)
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - delta * 24)))
+    end)
     self.RewardCategoryButtons = {}
     self.SelectedRewardGroup = 1
 
     for index, group in ipairs(WCH.FavorRewardGroups) do
         local groupIndex = index
-        local button = CreateLocalizedButton(categories, REWARDS_SIDEBAR_WIDTH - 10, 22, group.name)
-        button:SetPoint("TOPLEFT", categories, "TOPLEFT", 5, -30 - (index - 1) * 24)
+        local button = CreateLocalizedButton(categoryList, REWARDS_SIDEBAR_WIDTH - 10, 22, group.name)
+        button:SetPoint("TOPLEFT", categoryList, "TOPLEFT", 0, -(index - 1) * 24)
         addNavigationIcon(button, "Interface/Icons/" .. group.icon)
         button:SetScript("OnClick", function()
             if self.SelectedRewardGroup == groupIndex then return end
@@ -1258,13 +1574,6 @@ local REAGENT_ICON_SIZE = 24
 local REAGENT_NAME_X = REAGENT_PADDING + REAGENT_ICON_SIZE + 10
 local REAGENT_COLUMN_LABELS = { "Reagent", "Needed", "Unit price", "Per 1 %s", "Total cost" }
 
-local function GetTextWidth(fontString)
-    if fontString.GetUnboundedStringWidth then
-        return fontString:GetUnboundedStringWidth()
-    end
-    return fontString:GetStringWidth()
-end
-
 local function CreateReagentCells(parent, fontSize)
     local cells = {}
     for index = 1, 5 do
@@ -1384,6 +1693,7 @@ function UI:RefreshTabs()
     self.SummarySectionButton:SetWCHSelected(self.Page == "Summary")
     self.CratesSectionButton:SetWCHSelected(showingCrates)
     self.RewardsSectionButton:SetWCHSelected(self.Page == "Rewards")
+    self.ReputationSectionButton:SetWCHSelected(self.Page == "Reputation")
     self.SettingsSectionButton:SetWCHSelected(self.Page == "Settings")
     if self.Frame:IsShown() and self.Page ~= "Settings" then
         WCH:GetUISettings().lastPage = self.Page
@@ -2033,6 +2343,8 @@ function UI:Refresh(pricesUpdated)
         self:RefreshSummary(pricesUpdated)
     elseif self.Page == "Rewards" then
         self:RefreshRewards()
+    elseif self.Page == "Reputation" then
+        self:RefreshReputation()
     elseif self.Page == "Settings" then
         self:RefreshSettings()
     else
@@ -2068,13 +2380,6 @@ function UI:Hide()
     if not self.Frame then return end
 
     self.Frame:Hide()
-    self:ResetSummarySort()
-    self.RewardSort.key = DEFAULT_REWARD_SORT_COLUMN
-    self.RewardSort.descending = false
-    self.ReagentSort.key = DEFAULT_REAGENT_SORT_COLUMN
-    self.ReagentSort.descending = false
-    self.RewardScroll:SetVerticalScroll(0)
-    self.ReagentScroll:SetVerticalScroll(0)
 end
 
 -- Toggle interface

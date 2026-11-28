@@ -3,7 +3,7 @@ local addonName = ...
 local WCH = _G.CrateScout
 
 WCH.Name = addonName
-WCH.Version = "1.0.0"
+WCH.Version = C_AddOns.GetAddOnMetadata(addonName, "Version")
 
 -- Debug mode
 WCH.DebugMode = false
