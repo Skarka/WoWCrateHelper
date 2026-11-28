@@ -5,12 +5,13 @@
 ## Notes-ruRU: Цены на материалы для ящиков с припасами
 ## Notes-zhCN: 查询补给箱所需材料的拍卖行价格
 ## Author: Custom
-## Version: 1.1.0
+## Version: 1.2.0
 ## SavedVariables: CrateScoutDB
 ## SavedVariablesPerCharacter: CrateScoutRepSession
 
 Database.lua
 Rewards.lua
+Writs.lua
 Localization.lua
 SavedVariables.lua
 Auction.lua

@@ -22,7 +22,7 @@ local Auction = {
 WCH.Auction = Auction
 
 local function GetItemDisplayName(item)
-    return WCH:GetLocalizedItemName(item.itemID, item.name)
+    return WCH:ColorItemName(item.itemID, WCH:GetLocalizedItemName(item.itemID, item.name))
 end
 
 local GetPurchaseOffer
@@ -482,7 +482,7 @@ function Auction:OnPurchaseSucceeded(auctionID, isCommodity)
             end
             flow.phase = "offer"
             flow.awaitingAuctionID = nil
-            self:RefreshUI(WCH:Message("Next lot for %s is ready. Confirm each lot in the Auction House.", flow.step.name))
+            self:RefreshUI(WCH:Message("Next lot for %s is ready. Confirm each lot in the Auction House.", WCH:ColorItemName(flow.step.itemID, flow.step.name)))
             return
         end
     end

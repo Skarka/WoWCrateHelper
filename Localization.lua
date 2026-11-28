@@ -66,7 +66,7 @@ local translations = {
         ["Minimap button"] = "小地图按钮",
         ["Show minimap button"] = "显示按钮",
         ["Hide minimap button"] = "隐藏按钮",
-        ["Page on open"] = "启动页面",
+        ["Page on first open"] = "首次打开时的页面",
         ["Last opened"] = "上次打开的页面",
         ["Table density"] = "表格行距",
         ["Regular density"] = "标准",
@@ -88,6 +88,13 @@ local translations = {
         ["Item"] = "物品",
         ["Faction"] = "阵营",
         ["Reputation"] = "声望",
+        ["Orders"] = "订单",
+
+        ["Deliver"] = "交付物品",
+        ["Quest item"] = "委托物品",
+        ["Profession"] = "专业",
+        ["Turn in at"] = "交付地点",
+        ["Orders from %s: %d"] = "来自%s的订单：%d",
         ["Skill"] = "技能等级",
         ["Price"] = "价格",
         ["Alliance"] = "联盟",
@@ -303,7 +310,7 @@ local translations = {
         ["Minimap button"] = "Кнопка на миникарте",
         ["Show minimap button"] = "Показать кнопку",
         ["Hide minimap button"] = "Скрыть кнопку",
-        ["Page on open"] = "Раздел при открытии",
+        ["Page on first open"] = "Раздел при первом открытии",
         ["Last opened"] = "Последний открытый",
         ["Table density"] = "Плотность таблиц",
         ["Regular density"] = "Обычная",
@@ -325,6 +332,13 @@ local translations = {
         ["Item"] = "Предмет",
         ["Faction"] = "Фракция",
         ["Reputation"] = "Репутация",
+        ["Orders"] = "Заказы",
+
+        ["Deliver"] = "Что доставить",
+        ["Quest item"] = "Предмет заказа",
+        ["Profession"] = "Профессия",
+        ["Turn in at"] = "Куда сдать",
+        ["Orders from %s: %d"] = "Заказов из %s: %d",
         ["Skill"] = "Навык",
         ["Price"] = "Цена",
         ["Alliance"] = "Альянс",
@@ -534,14 +548,14 @@ local function GetItemName(itemID)
     end
 
     if C_Item and C_Item.GetItemInfo then
-        local name = C_Item.GetItemInfo(itemID)
+        local name, link = C_Item.GetItemInfo(itemID)
         if name and name ~= "" then
-            return name
+            return name, link
         end
     elseif GetItemInfo then
-        local name = GetItemInfo(itemID)
+        local name, link = GetItemInfo(itemID)
         if name and name ~= "" then
-            return name
+            return name, link
         end
     end
 
@@ -561,6 +575,13 @@ end
 
 function WCH:GetLocalizedItemName(itemID, fallback)
     return GetItemName(itemID) or fallback or self:L("Item #%d", itemID or 0)
+end
+
+-- Use the same quality color as the native item link, including named color codes.
+function WCH:ColorItemName(itemID, text)
+    local _, link = GetItemName(itemID)
+    local color = link and link:match("^(|c.-)|Hitem:")
+    return color and (color .. text .. "|r") or text
 end
 
 local itemEventFrame = CreateFrame("Frame")
