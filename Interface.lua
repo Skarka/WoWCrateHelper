@@ -10,7 +10,6 @@ UI.SelectedGroup = "Apprentice"
 UI.SelectedCrate = nil
 UI.ScanMessage = nil
 UI.Page = "Summary"
-UI.CrateButtons = {}
 UI.TabButtons = {}
 
 local THEME = {
@@ -31,8 +30,7 @@ local THEME = {
 -- and the scan/cancel buttons to stay together in the upper-right corner.
 local MIN_WINDOW_WIDTH = 955
 local MIN_WINDOW_HEIGHT = 440
-local SIDEBAR_WIDTH = 155
-local REWARDS_SIDEBAR_WIDTH = 185
+local SIDEBAR_WIDTH = 185
 local SECTION_BUTTON_HEIGHT = 28
 local SECTION_BUTTON_GAP = 5
 local SECTIONS_HEIGHT = 5 * SECTION_BUTTON_HEIGHT + 4 * SECTION_BUTTON_GAP + 15
@@ -40,7 +38,7 @@ local SUMMARY_ACTION_WIDTH = 236
 local SUMMARY_SIDE_INSET = 8
 local DEFAULT_SUMMARY_SORT_COLUMN = "UnitReward"
 local DEFAULT_REWARD_SORT_COLUMN = "Price"
-local DEFAULT_REAGENT_SORT_COLUMN = 4 -- Price per reward.
+local DEFAULT_REAGENT_SORT_COLUMN = 6 -- Price per reward.
 local MEDIA_PATH = "Interface/AddOns/" .. addonName .. "/Media/"
 local ADDON_ICON_TEXTURE = MEDIA_PATH .. "AddonIcon.tga"
 local DEFAULT_MINIMAP_ANGLE = 155
@@ -310,7 +308,7 @@ local function CreateIconButton(parent, size, kind, id, fallbackName)
 end
 
 -- Render standard WoW coin icons inline, without client-specific helpers.
-local function FormatCopper(copper)
+local function FormatCopper(copper, compact)
     copper = math.max(0, math.floor(tonumber(copper) or 0))
 
     local gold = math.floor(copper / 10000)
@@ -319,6 +317,14 @@ local function FormatCopper(copper)
     local goldIcon = "|TInterface\\MoneyFrame\\UI-GoldIcon:0|t"
     local silverIcon = "|TInterface\\MoneyFrame\\UI-SilverIcon:0|t"
     local copperIcon = "|TInterface\\MoneyFrame\\UI-CopperIcon:0|t"
+
+    if compact then
+        local parts = {}
+        if gold > 0 then parts[#parts+1] = gold .. goldIcon end
+        if silver > 0 then parts[#parts+1] = silver .. silverIcon end
+        if remainder > 0 or #parts == 0 then parts[#parts+1] = remainder .. copperIcon end
+        return table.concat(parts, " ")
+    end
 
     if gold > 0 then
         return string.format("%d%s %02d%s %02d%s", gold, goldIcon, silver, silverIcon, remainder, copperIcon)
@@ -416,32 +422,48 @@ function UI:CreateWindow()
         label:SetJustifyH("LEFT")
     end
 
+    local function AddSubmenu(button, page)
+        local arrow = button:CreateTexture(nil, "ARTWORK")
+        arrow:SetTexture(MEDIA_PATH .. "DisclosureTriangle.tga")
+        arrow:SetVertexColor(unpack(THEME.muted))
+        arrow:SetSize(12, 12)
+        arrow:SetPoint("RIGHT", -5, 0)
+        button.SubmenuArrow = arrow
+        button:SetScript("OnClick", function()
+            if UI.Page == page then
+                UI.submenuCollapsed = not UI.submenuCollapsed
+                UI:LayoutPanels(frame:GetWidth(), frame:GetHeight())
+            elseif page == "Details" then
+                UI:SetSelectedGroup(UI.SelectedGroup)
+            else
+                UI:SetPage(page)
+            end
+        end)
+    end
+
     local summarySection = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Statistics")
     summarySection:SetPoint("TOPLEFT", 6, -7)
     AddNavigationIcon(summarySection, "Interface/Icons/INV_Misc_Book_09")
-    summarySection:SetScript("OnClick", function() UI:SetPage("Summary") end)
+    AddSubmenu(summarySection, "Summary")
     self.SummarySectionButton = summarySection
 
     local cratesSection = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Crates")
     cratesSection:SetPoint("TOPLEFT", summarySection, "BOTTOMLEFT", 0, -SECTION_BUTTON_GAP)
     AddNavigationIcon(cratesSection, "Interface/Icons/INV_Crate_01")
-    cratesSection:SetScript("OnClick", function() UI:SetSelectedGroup(UI.SelectedGroup) end)
+    AddSubmenu(cratesSection, "Details")
     self.CratesSectionButton = cratesSection
 
     local rewardsSection = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Rewards")
-    rewardsSection:SetPoint("TOPLEFT", cratesSection, "BOTTOMLEFT", 0, -SECTION_BUTTON_GAP)
     AddNavigationIcon(rewardsSection, "Interface/Icons/INV_Misc_Gift_01")
-    rewardsSection:SetScript("OnClick", function() UI:SetPage("Rewards") end)
+    AddSubmenu(rewardsSection, "Rewards")
     self.RewardsSectionButton = rewardsSection
     local reputationSection = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Reputation")
-    reputationSection:SetPoint("TOPLEFT", rewardsSection, "BOTTOMLEFT", 0, -SECTION_BUTTON_GAP)
     AddNavigationIcon(reputationSection, "Interface/Icons/INV_Misc_Note_01")
     reputationSection:SetScript("OnClick", function() UI:SetPage("Reputation") end)
     self.ReputationSectionButton = reputationSection
     local orders = CreateLocalizedButton(sections, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Orders")
-    orders:SetPoint("TOPLEFT", reputationSection, "BOTTOMLEFT", 0, -SECTION_BUTTON_GAP)
     AddNavigationIcon(orders, "Interface/Icons/INV_Scroll_03")
-    orders:SetScript("OnClick", function() UI:SetPage("Orders") end)
+    AddSubmenu(orders, "Orders")
     self.OrdersSectionButton = orders
     local settingsSection = CreateLocalizedButton(frame, SIDEBAR_WIDTH - 12, SECTION_BUTTON_HEIGHT, "Settings")
     AddNavigationIcon(settingsSection, "Interface/Icons/INV_Misc_Gear_01")
@@ -450,41 +472,28 @@ function UI:CreateWindow()
     self:CreateRewardsPanel(frame, sections, AddNavigationIcon)
     self:CreateSettingsPanel(frame, sections)
     self:CreateReputationPanel(frame, sections)
-    self:CreateOrdersPanel(frame, sections)
+    self:CreateOrdersPanel(frame, sections, AddNavigationIcon)
 
     -- Levels are local to the crate section.
-    local tabsPanel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    tabsPanel:SetSize(650, 71)
-    tabsPanel:SetPoint("TOPLEFT", sections, "TOPRIGHT", 10, 0)
-    StylePanel(tabsPanel, unpack(THEME.surface))
-    CreateLocalizedText(tabsPanel, "Crates", 21):SetPoint("TOPLEFT", 12, -10)
-    self.TabsPanel = tabsPanel
-
-    for _, groupName in ipairs(WCH.GroupOrder) do
-        local currentGroup = groupName
-        local tab = CreateLocalizedButton(tabsPanel, 150, 24, WCH.GroupNames[currentGroup] or currentGroup, "normal", "BOTTOM")
-        AddNavigationIcon(tab, "Interface/Icons/INV_Misc_QuestionMark")
-        tab:SetScript("OnClick", function()
-            UI:SetSelectedGroup(currentGroup)
-        end)
-        self.TabButtons[currentGroup] = tab
-    end
-
-    -- Static crate category list on the left.
-    local left = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    left:SetPoint("TOPLEFT", sections, "BOTTOMLEFT", 0, -8)
-    left:SetPoint("BOTTOMLEFT", settingsSection, "TOPLEFT", -6, 8)
-    StylePanel(left, THEME.sidebar[1], THEME.sidebar[2], THEME.sidebar[3], 1)
-
+    local left = CreateFrame("Frame", nil, sections)
+    left:SetPoint("TOPLEFT", cratesSection, "BOTTOMLEFT", 10, -2)
     self.LeftPanel = left
+    for index, group in ipairs(WCH.GroupOrder) do
+        local tab = CreateLocalizedButton(left, SIDEBAR_WIDTH-24, 23, WCH.GroupNames[group] or group, "normal", "LEFT")
+        AddNavigationIcon(tab, "Interface/Icons/INV_Misc_QuestionMark")
+        tab:SetPoint("TOPLEFT", 0, -(index-1)*25)
+        tab:SetScript("OnClick", function() UI:SetSelectedGroup(group) end)
+        self.TabButtons[group] = tab
+    end
 
     -- Right panel
     local right = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     right:SetSize(485, 335)
-    right:SetPoint("TOPLEFT", tabsPanel, "BOTTOMLEFT", 0, -8)
+    right:SetPoint("TOPLEFT", sections, "TOPRIGHT", 10, 0)
     StylePanel(right, THEME.surface[1], THEME.surface[2], THEME.surface[3], 1)
 
     self.RightPanel = right
+    CreateLocalizedText(right, "Crates", 21):SetPoint("TOPLEFT", 12, -10)
 
     local summaryPanel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     summaryPanel:SetSize(650, 335)
@@ -501,12 +510,27 @@ function UI:CreateWindow()
     local summaryTitle = CreateLocalizedText(summaryHeader, "Statistics", 21)
     summaryTitle:SetPoint("LEFT", summaryHeader, "LEFT", SUMMARY_SIDE_INSET, 0)
     summaryTitle:SetJustifyH("LEFT")
+    self.SummaryTitle = summaryTitle
+    self.StatsTabs = {}
+    for i, key in ipairs({"Crates", "Orders"}) do
+        local tab = CreateLocalizedButton(sections, SIDEBAR_WIDTH-24, 23, key, "normal", "LEFT")
+        tab:SetPoint("TOPLEFT", summarySection, "BOTTOMLEFT", 10, -2-(i-1)*25)
+        AddNavigationIcon(tab, key == "Orders" and "Interface/Icons/INV_Scroll_03" or "Interface/Icons/INV_Crate_01")
+        tab:SetScript("OnClick", function()
+            self.ShowWritPrices = key == "Orders"
+            self:Refresh()
+        end)
+        self.StatsTabs[key] = tab
+    end
     self.SummaryScanAllButton = CreateLocalizedButton(summaryHeader, SUMMARY_ACTION_WIDTH, 25, "Scan all prices", "accent")
     self.SummaryScanAllButton:SetPoint("TOPRIGHT", summaryHeader, "TOPRIGHT", -SUMMARY_SIDE_INSET, -5)
     self.SummaryScanAllButton:SetScript("OnClick", function()
         local auction = WCH.Auction
         if not auction or not auction:IsAuctionHouseOpen() then return end
-        if auction.batchScan then
+        if self.ShowWritPrices then
+            if auction.writScan then auction:CancelScan()
+            elseif not auction.isScanning then auction:StartWritScan() end
+        elseif auction.batchScan and not auction.writScan then
             auction:CancelScan()
         else
             auction:StartBatchScan()
@@ -548,113 +572,51 @@ function UI:CreateWindow()
     self.SummaryScroll = summaryScroll
     self.SummaryContent = summaryContent
     self.SummaryRows = {}
-
-    -- Left panel title
-    local listTitle = CreateLocalizedText(left, "Crate list", 13)
-    listTitle:SetPoint("TOPLEFT", 5, -5)
-
-    -- Scroll frame for crate list
-    local scroll = CreateFrame(
-        "ScrollFrame",
-        "WCH_CrateScroll",
-        left,
-        "UIPanelScrollFrameTemplate"
-    )
-
-    scroll:SetPoint("TOPLEFT", 5, -28)
-    scroll:SetPoint("BOTTOMRIGHT", -8, -7)
-
-    local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(132, 1)
-
-    scroll:SetScrollChild(content)
-
-    self.ListScroll = scroll
-    self.ListContent = content
-
-    -- Right panel content
-    self.DetailIcon = CreateIconButton(right, 26, "item")
-    self.DetailIcon:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -8)
-    self.DetailTitle = CreateLocalizedText(right, "Select a crate", 16)
-    self.DetailTitle:SetPoint("LEFT", self.DetailIcon, "RIGHT", 8, 0)
-    self.DetailTitle:SetJustifyH("LEFT")
-    self.DetailTitle:SetJustifyV("MIDDLE")
-    self.DetailTitle:SetWordWrap(true)
-
-    self.RewardLabel = CreateText(right, "", 13)
-    self.RewardText = CreateText(right, "", 13)
-    self.RewardIcon = CreateIconButton(right, 16, "currency", 3402)
-    self.RewardIcon:HookScript("OnEnter", function()
-        if GameTooltip and GameTooltip:IsOwned(self.RewardIcon) then
-            GameTooltip:AddLine(WCH:L("Filled crates award Merchant's Favor. Ordinary crate turn-ins grant no reputation."), THEME.muted[1], THEME.muted[2], THEME.muted[3], true)
-            GameTooltip:Show()
-        end
+    self:CreateWritPrices(summaryPanel)
+    local inventoryEvents = CreateFrame("Frame", nil, frame)
+    inventoryEvents:RegisterEvent("BAG_UPDATE_DELAYED")
+    inventoryEvents:RegisterEvent("QUEST_LOG_UPDATE")
+    inventoryEvents:SetScript("OnEvent", function(owner)
+        if owner.pending or not frame:IsShown() then return end
+        owner.pending = true
+        C_Timer.After(0, function()
+            owner.pending = nil
+            if not frame:IsShown() then return end
+            if self.Page == "Orders" then
+                self:RefreshOrders()
+            elseif self.Page == "Details" then
+                self:RefreshDetails()
+            elseif self.Page == "Summary" then
+                self:RefreshSummary()
+            end
+        end)
     end)
-    self.RewardIcon:Hide()
 
-    self.PurchaseTotalLabel = CreateText(right, "", 13)
-    self.PurchaseTotalText = CreateText(right, "", 16)
-    self.CratePriceText = CreateText(right, "", 11)
-    self.CratePriceText:SetJustifyH("LEFT")
-    self.CratePriceText:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3])
-    self.BestOptionLabel = CreateText(right, "", 13)
-    self.BestOptionLabel:SetJustifyH("LEFT")
-    self.BestOptionIcon = CreateIconButton(right, 20, "item")
-    self.BestOptionIcon:Hide()
-
-    self.ScanDateText = CreateText(right, "", 12)
-    self.ScanDateText:SetJustifyH("RIGHT")
-    self.ScanDateText:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3])
-    self.ScanStatus = CreateText(right, "", 12)
-    self.ScanStatus:SetJustifyH("RIGHT")
-    self.ScanStatus:SetWordWrap(true)
-    self.ScanStatus:SetTextColor(THEME.orange[1], THEME.orange[2], THEME.orange[3])
-
-    local scan = CreateLocalizedButton(right, 236, 25, "Scan prices", "accent")
+    local scan = CreateLocalizedButton(right, 200, 24, "Scan all prices", "accent")
+    scan:SetPoint("TOPRIGHT", -24, -5)
+    self.ScanButton = scan
     scan:SetScript("OnClick", function()
         local auction = WCH.Auction
-        if not auction or not auction:IsAuctionHouseOpen() then return end
-        if auction.isScanning then
-            auction:CancelScan()
-        elseif auction.purchaseFlow then
-            auction:CancelPurchase()
-        elseif UI.SelectedCrate then
-            auction:StartScan(UI.SelectedCrate)
+        if auction.batchScan and auction.isScanning then auction:CancelScan(); return end
+        local crates = {}
+        for _, crate in ipairs(WCH.Crates) do
+            if crate.group == self.SelectedGroup then crates[#crates+1] = crate end
         end
+        auction:StartPriceScan(crates, true)
     end)
-    self.ScanButton = scan
-
-    local purchase = CreateLocalizedButton(right, 236, 25, "Buy", "normal")
-    purchase:SetScript("OnClick", function()
-        if WCH.Auction then WCH.Auction:ConfirmPurchaseStep() end
-    end)
-    self.PurchaseButton = purchase
-
-    -- Visually separate the reagent area from crate details.
-    local reagentSection = CreateFrame("Frame", nil, right, "BackdropTemplate")
-    reagentSection:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -130)
-    reagentSection:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", -4, 4)
-    StylePanel(reagentSection, THEME.sidebar[1], THEME.sidebar[2], THEME.sidebar[3], 1)
-    self.ReagentSection = reagentSection
-
-    -- Reagent list header
-    local reagentHeader = CreateLocalizedText(reagentSection, "Reagents and auction prices", 14)
-    reagentHeader:SetPoint("TOPLEFT", reagentSection, "TOPLEFT", 10, -8)
-    self.ReagentHeader = reagentHeader
-
-    local reagentScroll = CreateFrame("ScrollFrame", "WCH_ReagentScroll", reagentSection, "UIPanelScrollFrameTemplate")
-    reagentScroll:SetPoint("TOPLEFT", reagentHeader, "BOTTOMLEFT", 0, -8)
-    reagentScroll:SetPoint("BOTTOMRIGHT", reagentSection, "BOTTOMRIGHT", -24, 4)
-    local reagentContent = CreateFrame("Frame", nil, reagentScroll)
-    reagentContent:SetSize(445, 1)
-    reagentScroll:SetScrollChild(reagentContent)
-    self.ReagentScroll = reagentScroll
-    self.ReagentContent = reagentContent
+    self.ScanStatus = CreateText(right, "", 12)
+    self.ScanStatus:SetPoint("TOPRIGHT", scan, "BOTTOMRIGHT", 0, -4)
+    self.ScanStatus:SetJustifyH("RIGHT")
+    self.ReagentScroll = CreateFrame("ScrollFrame", "WCH_ReagentScroll", right, "UIPanelScrollFrameTemplate")
+    self.ReagentScroll:SetPoint("TOPLEFT", 6, -97)
+    self.ReagentScroll:SetPoint("BOTTOMRIGHT", -24, 5)
+    self.ReagentContent = CreateFrame("Frame", nil, self.ReagentScroll)
+    self.ReagentContent:SetSize(445, 1)
+    self.ReagentScroll:SetScrollChild(self.ReagentContent)
     self.ReagentRows = {}
+    self.expandedCrates = {}
+    self.autoExpandReady = {}
     self.ReagentSort = { key = DEFAULT_REAGENT_SORT_COLUMN, descending = false }
-    self.ReagentEmptyText = CreateLocalizedText(reagentContent, "Recipe data is not configured yet.", 13)
-    self.ReagentEmptyText:SetPoint("TOPLEFT", reagentContent, "TOPLEFT", 10, -8)
-    self.ReagentEmptyText:Hide()
 
     if frame.SetResizable then frame:SetResizable(true) end
     if frame.SetResizeBounds then
@@ -686,6 +648,8 @@ function UI:CreateWindow()
     table.insert(UISpecialFrames, frame:GetName())
     frame:SetScript("OnHide", function()
         self:ResetSummarySort()
+        self.WritPrices.sort.key = "rate"
+        self.WritPrices.sort.descending = false
         self.RewardSort.key = DEFAULT_REWARD_SORT_COLUMN
         self.OrderSort.key = "Writ"
         self.OrderSort.descending = false
@@ -701,99 +665,73 @@ function UI:CreateWindow()
 end
 
 function UI:LayoutPanels(width, height)
-    if not (self.TabsPanel and self.LeftPanel and self.RightPanel and self.SummaryPanel) then return end
+    if not (self.LeftPanel and self.RightPanel and self.SummaryPanel) then return end
     local leftWidth = SIDEBAR_WIDTH
     local showingRewards = self.Page == "Rewards"
-    local sectionsWidth = showingRewards and REWARDS_SIDEBAR_WIDTH or leftWidth
     local rightWidth = math.max(405, width - leftWidth - 40)
-    local rewardsWidth = rightWidth - (REWARDS_SIDEBAR_WIDTH - leftWidth)
     local panelHeight = math.max(285, height - 105)
-    local tabPanelWidth = rightWidth
     local summaryWidth = rightWidth
 
-    self.SectionsPanel:SetWidth(sectionsWidth)
-    self.SummarySectionButton:SetWidth(sectionsWidth - 12)
-    self.CratesSectionButton:SetWidth(sectionsWidth - 12)
-    self.RewardsSectionButton:SetWidth(sectionsWidth - 12)
-    self.ReputationSectionButton:SetWidth(sectionsWidth - 12)
-    self.OrdersSectionButton:SetWidth(sectionsWidth - 12)
-    self.SettingsSectionButton:SetWidth(sectionsWidth - 12)
-    self.TabsPanel:SetWidth(tabPanelWidth)
-    self.LeftPanel:SetWidth(leftWidth)
-    self.RewardCategoriesPanel:SetWidth(REWARDS_SIDEBAR_WIDTH)
-    self.RightPanel:SetSize(rightWidth, panelHeight + 34 - self.TabsPanel:GetHeight())
+    self.SectionsPanel:SetWidth(leftWidth)
+    self.SummarySectionButton:SetWidth(leftWidth - 12)
+    self.CratesSectionButton:SetWidth(leftWidth - 12)
+    self.RewardsSectionButton:SetWidth(leftWidth - 12)
+    self.ReputationSectionButton:SetWidth(leftWidth - 12)
+    self.OrdersSectionButton:SetWidth(leftWidth - 12)
+    self.SettingsSectionButton:SetWidth(leftWidth - 12)
+    if self.submenuPage ~= self.Page then
+        self.submenuPage = self.Page
+        self.submenuCollapsed = false
+    end
+    local cratesOpen = self.Page == "Details" and not self.submenuCollapsed
+    local rewardsOpen = showingRewards and not self.submenuCollapsed
+    local limit = math.max(24, height - SECTIONS_HEIGHT - 118)
+    local crateHeight = math.min(limit, #WCH.GroupOrder*25)
+    local rewardHeight = math.min(limit, #WCH.FavorRewardGroups*24-2)
+    self.LeftPanel:SetSize(leftWidth-22, crateHeight)
+    self.RewardCategoriesPanel:SetSize(SIDEBAR_WIDTH-22, rewardHeight)
+    local crateGap = cratesOpen and crateHeight+2 or 0
+    local rewardGap = rewardsOpen and rewardHeight+2 or 0
+    local statsOpen = self.Page == "Summary" and not self.submenuCollapsed
+    local statsGap = statsOpen and 52 or 0
+    for _, tab in pairs(self.StatsTabs) do tab:SetShown(statsOpen) end
+    self.SummarySectionButton.SubmenuArrow:SetRotation(statsOpen and -math.pi/2 or 0)
+    self.CratesSectionButton:SetPoint("TOPLEFT",self.SummarySectionButton,"BOTTOMLEFT",0,-SECTION_BUTTON_GAP-statsGap)
+    local ordersOpen = self.Page == "Orders" and not self.submenuCollapsed
+    local ordersGap = ordersOpen and (#self.OrdersPanel.tabs*25+2) or 0
+    for _, tab in ipairs(self.OrdersPanel.tabs) do tab:SetShown(ordersOpen) end
+    self.OrdersSectionButton.SubmenuArrow:SetRotation(ordersOpen and -math.pi/2 or 0)
+    self.SectionsPanel:SetHeight(SECTIONS_HEIGHT+statsGap+crateGap+rewardGap+ordersGap)
+    self.OrdersSectionButton:SetPoint("TOPLEFT",self.CratesSectionButton,"BOTTOMLEFT",0,-SECTION_BUTTON_GAP-crateGap)
+    self.ReputationSectionButton:SetPoint("TOPLEFT",self.OrdersSectionButton,"BOTTOMLEFT",0,-SECTION_BUTTON_GAP-ordersGap)
+    self.RewardsSectionButton:SetPoint("TOPLEFT",self.ReputationSectionButton,"BOTTOMLEFT",0,-SECTION_BUTTON_GAP)
+    self.CratesSectionButton.SubmenuArrow:SetRotation(cratesOpen and -math.pi/2 or 0)
+    self.RewardsSectionButton.SubmenuArrow:SetRotation(rewardsOpen and -math.pi/2 or 0)
+    self.RightPanel:SetSize(rightWidth, panelHeight + 42)
     self.SummaryPanel:SetSize(summaryWidth, panelHeight + 42)
     self.ReputationPanel:SetSize(rightWidth, panelHeight + 42)
     self.OrdersPanel:SetSize(rightWidth, panelHeight + 42)
     self.SettingsPanel:SetSize(rightWidth, panelHeight + 42)
-    self.RewardsPanel:SetSize(rewardsWidth, panelHeight + 42)
-    self:LayoutRewards(rewardsWidth)
-    self.ListContent:SetWidth(leftWidth - 23)
-    self.ReagentContent:SetWidth(rightWidth - 40)
-    self.ScanDateText:SetWidth(math.max(180, rightWidth - 16))
-    self.ScanStatus:SetWidth(math.min(360, rightWidth - 16))
-    local actionWidth = math.min(236, rightWidth - 20)
-    self.ScanButton:SetWidth(actionWidth)
-    self.PurchaseButton:SetWidth(actionWidth)
-    -- LayoutPanels can run repeatedly while the window is resized. Replace
-    -- each anchor instead of accumulating multiple points on the same widget.
-    self.RewardLabel:ClearAllPoints()
-    self.RewardText:ClearAllPoints()
-    self.PurchaseTotalLabel:ClearAllPoints()
-    self.PurchaseTotalText:ClearAllPoints()
-    self.CratePriceText:ClearAllPoints()
-    self.BestOptionLabel:ClearAllPoints()
-    self.BestOptionIcon:ClearAllPoints()
-    -- Keep the actions in the upper right at the minimum window width.
-    local wideDetails = rightWidth >= 700
-    local sectionTop = wideDetails and 154 or 250
-    self.DetailTitle:ClearAllPoints()
-    self.DetailTitle:SetPoint("LEFT", self.DetailIcon, "RIGHT", 8, 0)
-    self.DetailTitle:SetWidth(wideDetails and (rightWidth - 300) or (rightWidth - 55))
-    self.ScanButton:ClearAllPoints()
-    self.ScanButton:SetPoint("TOPRIGHT", self.RightPanel, "TOPRIGHT", -8, wideDetails and -8 or -124)
-    self.PurchaseButton:ClearAllPoints()
-    self.PurchaseButton:SetPoint("TOPRIGHT", self.ScanButton, "BOTTOMRIGHT", 0, -8)
-    self.ScanStatus:ClearAllPoints()
-    self.ScanStatus:SetPoint("TOPRIGHT", self.PurchaseButton, "BOTTOMRIGHT", 0, -8)
-    local metadataValueX = 132
-    self.RewardLabel:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", 8, -52)
-    self.RewardText:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", metadataValueX, -52)
-    self.PurchaseTotalLabel:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", 8, -74)
-    self.PurchaseTotalText:SetPoint("LEFT", self.PurchaseTotalLabel, "LEFT", metadataValueX - 8, 0)
-    self.BestOptionLabel:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", 8, -96)
-    self.BestOptionIcon:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", metadataValueX, -94)
-    self.CratePriceText:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", 8, -122)
-    self.ReagentSection:ClearAllPoints()
-    self.ReagentSection:SetPoint("TOPLEFT", self.RightPanel, "TOPLEFT", 0, -sectionTop)
-    self.ReagentSection:SetPoint("BOTTOMRIGHT", self.RightPanel, "BOTTOMRIGHT", -4, 4)
-    self.ScanDateText:ClearAllPoints()
-    self.ScanDateText:SetPoint("TOPRIGHT", self.ReagentSection, "TOPRIGHT", -12, 20)
+    self.RewardsPanel:SetSize(rightWidth, panelHeight + 42)
+    self:LayoutRewards(rightWidth)
+    self.ReagentContent:SetWidth(rightWidth-30)
+    self.ScanStatus:SetWidth(rightWidth-30)
     local summaryContentWidth = summaryWidth - 30
     self.SummaryContent:SetWidth(summaryContentWidth)
     self.SummaryHeader:SetWidth(summaryContentWidth)
+    local scanWidth = SUMMARY_ACTION_WIDTH
+    if self.ShowWritPrices then
+        local tabRight = SUMMARY_SIDE_INSET + self.SummaryTitle:GetStringWidth()
+        local controlsWidth = 21 + 2 + self.WritPrices.rewardLabel:GetStringWidth() + 3 + self.WritPrices.rewardIcon:GetWidth() + 8 + 94 + 6
+        scanWidth = math.min(scanWidth, math.max(100, summaryContentWidth - tabRight - controlsWidth - SUMMARY_SIDE_INSET - 8))
+    end
+    self.SummaryScanAllButton:SetWidth(scanWidth)
     self.SummaryActionStatus:SetWidth(summaryContentWidth - self.SummaryBatchStatus:GetWidth() - 2 * SUMMARY_SIDE_INSET - 12)
     self.SummaryPriceNote:SetWidth(summaryContentWidth - 16)
     self.SummaryTableHeader:SetWidth(summaryContentWidth)
     self.WindowTitle:SetWidth(width - 90)
 
-    local count = #WCH.GroupOrder
-    local gap = 6
-    local tabWidth = (tabPanelWidth - 16 - gap * (count - 1)) / count
-    for index, groupName in ipairs(WCH.GroupOrder) do
-        local tab = self.TabButtons[groupName]
-        if tab then
-            tab:SetSize(tabWidth, 24)
-            tab:ClearAllPoints()
-            tab:SetPoint("TOPLEFT", self.TabsPanel, "TOPLEFT", 8 + (index - 1) * (tabWidth + gap), -42)
-            tab:SetWCHSelected(tab.WCHSelected)
-        end
-    end
-
-    if LayoutReagentTable and self.VisibleReagentCount then
-        LayoutReagentTable(self, self.VisibleReagentCount)
-    end
-    UpdateScrollBarVisibility(self.ListScroll, self.ListContent)
+    if self.ReagentColumns then LayoutReagentTable(self) end
     UpdateScrollBarVisibility(self.ReagentScroll, self.ReagentContent)
     UpdateScrollBarVisibility(self.SummaryScroll, self.SummaryContent)
 
@@ -803,9 +741,8 @@ function UI:LayoutPanels(width, height)
     self.ReputationPanel:SetShown(self.Page == "Reputation")
     self.OrdersPanel:SetShown(self.Page == "Orders")
     self.SettingsPanel:SetShown(self.Page == "Settings")
-    self.RewardCategoriesPanel:SetShown(showingRewards)
-    self.TabsPanel:SetShown(showingCrates)
-    self.LeftPanel:SetShown(showingCrates)
+    self.RewardCategoriesPanel:SetShown(rewardsOpen)
+    self.LeftPanel:SetShown(cratesOpen)
     self.RightPanel:SetShown(showingCrates)
 end
 
@@ -1152,13 +1089,9 @@ function UI:CreateSettingsPanel(frame, sections)
     end
     language:SetupMenu(function(_, root)
         for _, value in ipairs(LANGUAGE_CHOICES) do
-            local labelLocale = value == "auto" and WCH.Locale or value
-            local radio = root:CreateRadio(WCH:L(LANGUAGE_LABELS[value]), function(choice)
+            root:CreateRadio(WCH:L(LANGUAGE_LABELS[value]), function(choice)
                 return WCH.Language == choice
             end, SelectLanguage, value)
-            radio:AddInitializer(function(button)
-                ApplyInterfaceFont(button.fontString, labelLocale)
-            end)
         end
     end)
     self.SettingsLanguage = language
@@ -1357,20 +1290,13 @@ function UI:CreateRewardsPanel(frame, sections, addNavigationIcon)
     local title = CreateLocalizedText(panel, "Rewards for Merchant's Favor", 20)
     title:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -10)
 
-    local categories = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    categories:SetPoint("TOPLEFT", sections, "BOTTOMLEFT", 0, -8)
-    categories:SetPoint("BOTTOMLEFT", self.SettingsSectionButton, "TOPLEFT", -6, 8)
-    StylePanel(categories, THEME.sidebar[1], THEME.sidebar[2], THEME.sidebar[3], 1)
+    local categories = CreateFrame("Frame", nil, sections)
+    categories:SetPoint("TOPLEFT", self.RewardsSectionButton, "BOTTOMLEFT", 10, -2)
     self.RewardCategoriesPanel = categories
-
-    local categoryTitle = CreateLocalizedText(categories, "Reward categories", 13)
-    categoryTitle:SetPoint("TOPLEFT", 5, -5)
-
     local categoryScroll = CreateFrame("ScrollFrame", nil, categories)
-    categoryScroll:SetPoint("TOPLEFT", categories, "TOPLEFT", 5, -30)
-    categoryScroll:SetPoint("BOTTOMRIGHT", categories, "BOTTOMRIGHT", -5, 4)
+    categoryScroll:SetAllPoints()
     local categoryList = CreateFrame("Frame", nil, categoryScroll)
-    categoryList:SetSize(REWARDS_SIDEBAR_WIDTH - 10, #WCH.FavorRewardGroups * 24 - 2)
+    categoryList:SetSize(SIDEBAR_WIDTH - 22, #WCH.FavorRewardGroups * 24 - 2)
     categoryScroll:SetScrollChild(categoryList)
     categoryScroll:EnableMouseWheel(true)
     categoryScroll:SetScript("OnMouseWheel", function(scroll, delta)
@@ -1381,7 +1307,7 @@ function UI:CreateRewardsPanel(frame, sections, addNavigationIcon)
 
     for index, group in ipairs(WCH.FavorRewardGroups) do
         local groupIndex = index
-        local button = CreateLocalizedButton(categoryList, REWARDS_SIDEBAR_WIDTH - 10, 22, group.name)
+        local button = CreateLocalizedButton(categoryList, SIDEBAR_WIDTH - 22, 22, group.name)
         button:SetPoint("TOPLEFT", categoryList, "TOPLEFT", 0, -(index - 1) * 24)
         addNavigationIcon(button, "Interface/Icons/" .. group.icon)
         button:SetScript("OnClick", function()
@@ -1545,11 +1471,18 @@ function UI:RefreshRewards()
     UpdateScrollBarVisibility(self.RewardScroll, self.RewardContent)
 end
 
-local orderTiers = {"Journeyman", "Expert", "Artisan"}
+local orderMenuIcons = {
+    Journeyman = "Interface/Icons/INV_Misc_Note_01",
+    Expert = "Interface/Icons/INV_Letter_15",
+    Artisan = "Interface/Icons/INV_Scroll_03",
+    ["My writs"] = "Interface/Icons/INV_Misc_Book_09",
+}
+local orderTiers = {"Journeyman", "Expert", "Artisan", "My writs"}
 local orderColumns = {
-    {key = "Writ", label = "Quest item", share = 0.32}, {key = "Item", label = "Deliver", share = 0.23},
-    {key = "Profession", label = "Profession", share = 0.14}, {key = "Destination", label = "Turn in at", share = 0.20},
-    {key = "Rep", label = "Reputation", share = 0.11},
+    {key = "Writ", label = "Quest item", share = 0.28}, {key = "Item", label = "Deliver", share = 0.21},
+    {key = "Profession", label = "Profession", share = 0.12}, {key = "Destination", label = "Turn in at", share = 0.17},
+    {key = "Rep", label = "Reputation", share = 0.09},
+    {key = "Pouch", label = "Reward", share = 0.13},
 }
 
 local function SetOrderWaypoint(button)
@@ -1568,7 +1501,7 @@ local function SetOrderWaypoint(button)
     WCH:Print(WCH:L("Waypoint unavailable (%s, %.1f, %.1f).", button.name, p.x * 100, p.y * 100))
 end
 
-function UI:CreateOrdersPanel(frame, sections)
+function UI:CreateOrdersPanel(frame, sections, AddNavigationIcon)
     local p = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     self.OrdersPanel = p
     StylePanel(p, unpack(THEME.surface))
@@ -1578,17 +1511,20 @@ function UI:CreateOrdersPanel(frame, sections)
     self.OrderSort = {key = "Writ", descending = false}
     p.tier = orderTiers[1]
     for i, tier in ipairs(orderTiers) do
-        local tab = CreateLocalizedButton(p, 100, 24, tier, "normal", "BOTTOM")
+        local tab = CreateLocalizedButton(sections, SIDEBAR_WIDTH-24, 23, tier, "normal", "LEFT")
+        tab:SetPoint("TOPLEFT", self.OrdersSectionButton, "BOTTOMLEFT", 10, -2-(i-1)*25)
+        AddNavigationIcon(tab, orderMenuIcons[tier])
         p.tabs[i] = tab
         tab:SetScript("OnClick", function()
+            p.focusedWrit = nil
             p.tier = tier
             p.scroll:SetVerticalScroll(0)
             self:RefreshOrders()
         end)
     end
     local subtitle = CreateFrame("Frame", nil, p)
-    subtitle:SetPoint("TOPLEFT", 12, -70)
-    subtitle:SetPoint("TOPRIGHT", -12, -70)
+    subtitle:SetPoint("TOPLEFT", 12, -38)
+    subtitle:SetPoint("TOPRIGHT", -12, -38)
     subtitle:SetHeight(22)
     subtitle:SetHyperlinksEnabled(true)
     p.source = CreateText(subtitle, "", 12)
@@ -1606,7 +1542,7 @@ function UI:CreateOrdersPanel(frame, sections)
         if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
     end)
     p.header = CreateFrame("Frame", nil, p, "BackdropTemplate")
-    p.header:SetPoint("TOPLEFT", 8, -96)
+    p.header:SetPoint("TOPLEFT", 8, -64)
     p.header:SetHeight(26)
     StylePanel(p.header, unpack(THEME.sidebar))
     for _, col in ipairs(orderColumns) do
@@ -1616,18 +1552,12 @@ function UI:CreateOrdersPanel(frame, sections)
         end, 12)
     end
     p.scroll = CreateFrame("ScrollFrame", "CrateScoutOrdersScroll", p, "UIPanelScrollFrameTemplate")
-    p.scroll:SetPoint("TOPLEFT", 8, -125)
+    p.scroll:SetPoint("TOPLEFT", 8, -93)
     p.scroll:SetPoint("BOTTOMRIGHT", -26, 8)
     p.content = CreateFrame("Frame", nil, p.scroll)
     p.content:SetSize(1, 1)
     p.scroll:SetScrollChild(p.content)
     p:SetScript("OnSizeChanged", function(_, width)
-        local tabWidth = (width - 16 - 6 * (#orderTiers - 1)) / #orderTiers
-        for i, tab in ipairs(p.tabs) do
-            tab:SetWidth(math.max(3, tabWidth))
-            tab:SetWCHSelected(tab.WCHSelected)
-            tab:SetPoint("TOPLEFT", 8 + (i-1)*(tabWidth+6), -42)
-        end
         local w = math.max(1, width - 34)
         p.header:SetWidth(w)
         p.content:SetWidth(w)
@@ -1641,9 +1571,41 @@ function UI:CreateOrdersPanel(frame, sections)
     end)
 end
 
+local function InventoryMark(owned)
+    return owned and " |TInterface/RaidFrame/ReadyCheck-Ready:13:13|t" or " |TInterface/RaidFrame/ReadyCheck-NotReady:13:13|t"
+end
+
+local function GetInventoryMarkers(row, index, recipe, owned)
+    local count = C_Item and C_Item.GetItemCount or GetItemCount
+    local hasGoods = recipe and recipe.itemID and count and (count(recipe.itemID, false) or 0) >= (recipe.quantity or 1)
+    if owned and hasGoods then
+        row:SetBackdropColor(0.15, 0.23, 0.12, 1)
+    elseif owned or hasGoods then
+        row:SetBackdropColor(0.23, 0.12, 0.27, 1)
+    else
+        row:SetBackdropColor(unpack(index % 2 == 1 and THEME.raised or THEME.surface))
+    end
+    return InventoryMark(owned), recipe and InventoryMark(hasGoods) or ""
+end
+
+local function CreateGoodsIcon(row)
+    local icon = CreateIconButton(row, 23, "item")
+    icon:HookScript("OnClick", function(button, mouseButton)
+        if mouseButton == "LeftButton" and not IsModifiedClick() and button.itemID then
+            SetItemRef("item:" .. button.itemID, GetItemLink(button.itemID, button.fallbackName), mouseButton)
+        end
+    end)
+    return icon
+end
+
 local function CreateOrderRow(p, index)
     local row = CreateFrame("Frame", nil, p.content, "BackdropTemplate")
     StylePanel(row, unpack(index % 2 == 1 and THEME.raised or THEME.surface))
+    row.focusBar = row:CreateTexture(nil, "OVERLAY")
+    row.focusBar:SetPoint("TOPLEFT", 1, -1)
+    row.focusBar:SetPoint("BOTTOMLEFT", 1, 1)
+    row.focusBar:SetWidth(4)
+    row.focusBar:SetColorTexture(unpack(THEME.orange))
     for _, col in ipairs(orderColumns) do
         local cell = CreateFrame("Frame", nil, row)
         cell:SetHeight(32)
@@ -1655,7 +1617,13 @@ local function CreateOrderRow(p, index)
         else
             cell.text:SetPoint("LEFT")
         end
-        cell.text:SetPoint("RIGHT", -3, 0)
+        if col.key == "Pouch" then
+            cell.icon = CreateIconButton(cell, 23, "item")
+            cell.icon:SetSize(16, 16)
+            cell.icon:SetPoint("LEFT", cell.text, "RIGHT", 3, 0)
+        else
+            cell.text:SetPoint("RIGHT", -3, 0)
+        end
         cell.text:SetJustifyH("LEFT")
         cell.text:SetWordWrap(true)
         row[col.key] = cell
@@ -1686,37 +1654,69 @@ local function CreateOrderRow(p, index)
     return row
 end
 
+-- Use a single naming source while the client fills its item cache.
+local function GetWritSortKey(entries, key)
+    local byWrit = key == "Writ" or key == "name"
+    if byWrit or key == "Item" or key == "goodsName" then
+        for _, entry in ipairs(entries) do
+            local id = byWrit and entry.id or WCH.Writs[entry.id].itemID
+            if (WCH.PendingItemInfo and WCH.PendingItemInfo[id])
+                or (WCH.FailedItemInfo and WCH.FailedItemInfo[id]) then
+                return "catalogName"
+            end
+        end
+    end
+    return key
+end
+
+local function GetTurnInLocation(target)
+    return target and WCH.WritLocations[target.type .. "/" .. target.id]
+end
+
 function UI:RefreshOrders()
     local p, sort = self.OrdersPanel, self.OrderSort
     local side = UnitFactionGroup("player")
     local entries = {}
     for id, writ in pairs(WCH.Writs) do
-        if (not side or not writ.faction or writ.faction == side) and p.tier == writ.tier then
+        local owned = WCH:HasWrit(id)
+        if (owned or not side or not writ.faction or writ.faction == side) and (p.tier == writ.tier or (p.tier == "My writs" and owned)) then
             local target = writ.turnIn
-            local loc = target and WCH.WritLocations[target.type .. "/" .. target.id]
+            local loc = GetTurnInLocation(target)
+            local zone = loc and C_Map.GetMapInfo(loc.map)
             local name = target and target.name or WCH:L("Unconfirmed")
             if loc and WCH.Locale == "ruRU" and loc.ru ~= "" then name = loc.ru end
             local rep = WCH.WritTiers[writ.tier].reputation
-            entries[#entries+1] = {id=id, writ=writ, location=loc, Destination=name, Rep=rep,
+            entries[#entries+1] = {id=id, catalogName=writ.name, owned=owned, writ=writ, location=loc, turnInName=name, Destination=zone and zone.name, Rep=rep, Pouch=WCH.WritTiers[writ.tier].estimatedPouchCopper,
                 Writ=WCH:GetLocalizedItemName(id),
                 Item=WCH:GetLocalizedItemName(writ.itemID, writ.name), Profession=WCH:L(writ.profession)}
         end
     end
+    local key = GetWritSortKey(entries, sort.key)
     table.sort(entries, function(a,b)
-        local x,y = a[sort.key],b[sort.key]
+        local x,y = a[key],b[key]
         if x == y then return a.id < b.id end
+        if x == nil then return false end
+        if y == nil then return true end
         if sort.descending then return x > y end
         return x < y
     end)
     for i,tier in ipairs(orderTiers) do p.tabs[i]:SetWCHSelected(p.tier == tier) end
     local labels = {Journeyman="Sealed Journeyman's Writ", Expert="Sealed Expert's Writ", Artisan="Sealed Artisan's Writ"}
-    local envelopeID = WCH.WritTiers[p.tier].envelopeID
-    local icon = GetItemIcon(envelopeID) or "Interface/Icons/INV_Misc_QuestionMark"
-    local link = GetReputationItemLink(envelopeID, labels[p.tier])
-    link = link:gsub("|h%[(.-)%]|h", function(name)
-        return string.format("|h|T%s:18:18|t %s|h", icon, name)
-    end, 1)
-    p.source:SetText(WCH:L("Orders from %s: %d", link, #entries))
+    if p.tier == "My writs" then
+        local reputation = 0
+        for _, entry in ipairs(entries) do
+            reputation = reputation + entry.Rep
+        end
+        p.source:SetText(WCH:L("My orders: %d. Reputation for all turn-ins: %d", #entries, reputation))
+    else
+        local envelopeID = WCH.WritTiers[p.tier].envelopeID
+        local icon = GetItemIcon(envelopeID) or "Interface/Icons/INV_Misc_QuestionMark"
+        local link = GetReputationItemLink(envelopeID, labels[p.tier])
+        link = link:gsub("|h%[(.-)%]|h", function(name)
+            return string.format("|h|T%s:18:18|t %s|h", icon, name)
+        end, 1)
+        p.source:SetText(WCH:L("Orders from %s: %d", link, #entries))
+    end
     RefreshTableSortButtons(p.buttons, sort)
     local height = WCH:GetUISettings().compactTables and 33 or 40
     for i,e in ipairs(entries) do
@@ -1725,28 +1725,419 @@ function UI:RefreshOrders()
         row:SetPoint("TOPLEFT", 0, -(i-1)*(height+3))
         row:SetPoint("TOPRIGHT", p.content, "TOPRIGHT", 0, -(i-1)*(height+3))
         row:SetHeight(height)
+        local writMark, goodsMark = GetInventoryMarkers(row, i, WCH.Writs[e.id], e.owned)
+        local focused = e.id == p.focusedWrit
+        row.focusBar:SetShown(focused)
+        row:SetBackdropBorderColor(unpack(focused and THEME.orange or THEME.border))
         row.Writ.icon.itemID = e.id
         row.Writ.icon.IconTexture:SetTexture(GetItemIcon(e.id) or "Interface/Icons/INV_Misc_QuestionMark")
-        row.Writ.text:SetText(WCH:ColorItemName(e.id, e.Writ))
+        row.Writ.text:SetText(WCH:ColorItemName(e.id, e.Writ) .. writMark)
         row.Item.icon.itemID = e.writ.itemID
         row.Item.icon.IconTexture:SetTexture(GetItemIcon(e.writ.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
-        row.Item.text:SetText(WCH:ColorItemName(e.writ.itemID, e.Item) .. (e.writ.quantity > 1 and " ×" .. e.writ.quantity or ""))
+        row.Item.text:SetText(WCH:ColorItemName(e.writ.itemID, e.Item) .. (e.writ.quantity > 1 and " ×" .. e.writ.quantity or "") .. goodsMark)
         row.Profession.text:SetText(e.Profession)
-        local zone = e.location and C_Map.GetMapInfo(e.location.map)
-        local destination = e.Destination
+        local zone = e.Destination
+        local destination = e.turnInName
         if e.location then
             destination = "|cffffb347|Hcratescout:turnin|h" .. destination .. "|h|r"
         end
         row.Destination.location = e.location
-        row.Destination.name = e.Destination
+        row.Destination.name = e.turnInName
         row.Destination.text:SetTextColor(unpack(THEME.muted))
-        row.Destination.text:SetText(zone and zone.name and (destination .. "\n" .. zone.name) or destination)
+        row.Destination.text:SetText(zone and (destination .. "\n" .. zone) or destination)
         row.Rep.text:SetText("+" .. e.Rep)
+        local pouchID = WCH.WritTiers[e.writ.tier].pouchID
+        row.Pouch.text:SetText(WCH:L("~%s from", FormatCopper(e.Pouch, true)))
+        row.Pouch.icon.itemID = pouchID
+        row.Pouch.icon.IconTexture:SetTexture(GetItemIcon(pouchID) or "Interface/Icons/INV_Misc_Bag_10_Black")
         row:Show()
     end
     for i=#entries+1,#p.rows do p.rows[i]:Hide() end
     p.content:SetHeight(math.max(1,#entries*(height+3)-3))
     UpdateScrollBarVisibility(p.scroll,p.content)
+end
+
+local SUMMARY_ROW_HEIGHT = 39
+local SUMMARY_COLUMNS = {
+    { key = "Actions", label = "Actions", width = 158, justify = "CENTER" },
+    { key = "PriceSource", label = "Prices", width = 76, justify = "CENTER" },
+    { key = "Total", label = "Total cost", width = 103, justify = "RIGHT" },
+    { key = "Reward", label = "Reward", width = 77, justify = "RIGHT" },
+    { key = "UnitReward", label = "Per 1 %s", width = 104, justify = "RIGHT" },
+}
+local writColumns = {
+    {key="Name", label="Writ", sort="name", justify="LEFT"},
+    {key="GoodsName", label="Delivery item", sort="goodsName", justify="LEFT", optional=true},
+    {key="Scroll", label="Scroll price", sort="scroll", justify="RIGHT", width=93, optional=true},
+    {key="GoodsPrice", label="Goods price", sort="goods", justify="RIGHT", width=93, optional=true},
+}
+local writSortKeys = {UnitReward="rate", Reward="rep", Total="total", PriceSource="source"}
+for i = #SUMMARY_COLUMNS, 1, -1 do
+    local col = SUMMARY_COLUMNS[i]
+    if col.key == "PriceSource" then
+        writColumns[#writColumns+1] = {key="Zone", label="Location", sort="zone", justify="CENTER", width=108, optional=true}
+    end
+    writColumns[#writColumns+1] = {key=col.key, label=col.key=="UnitReward" and "Per 100 rep" or col.label,
+        sort=writSortKeys[col.key], justify=col.justify, width=col.width}
+end
+
+local crateColumns = {
+    {key="Name", label="Crate", justify="LEFT"},
+    {key="GoodsName", label="Reagent", justify="LEFT", optional=true},
+    {key="CratePrice", label="Crate price", justify="RIGHT", width=93, optional=true},
+    {key="GoodsPrice", label="Reagent cost", justify="RIGHT", width=93, optional=true},
+}
+for i = #SUMMARY_COLUMNS, 1, -1 do
+    crateColumns[#crateColumns+1] = SUMMARY_COLUMNS[i]
+end
+crateColumns.preference = "crateColumns"
+writColumns.preference = "writColumns"
+
+local function ColumnVisible(col, columns)
+    local prefs = WCH:GetUISettings()[(columns or writColumns).preference]
+    if prefs and prefs[col.key] ~= nil then return prefs[col.key] end
+    return not col.optional
+end
+
+local function LayoutStatColumns(panel, parent, cells, isRow, columns)
+    columns = columns or writColumns
+    local fixed, flexible, count = 0, 0, 0
+    for _, col in ipairs(columns) do
+        if ColumnVisible(col, columns) then
+            count = count + 1
+            if col.width then fixed = fixed + col.width else flexible = flexible + 1 end
+        end
+    end
+    local available = math.max(1, panel:GetWidth()-2*SUMMARY_SIDE_INSET-4*(count-1))
+    local scale = math.min(1, available/math.max(1, fixed+flexible*105))
+    local free = (available-fixed*scale)/math.max(1,flexible)
+    local x = SUMMARY_SIDE_INSET
+    for _, col in ipairs(columns) do
+        local cell = cells[col.key]
+        local visible = ColumnVisible(col, columns)
+        cell:SetShown(visible)
+        local icon
+        if isRow then
+            if col.key == "Name" then icon = cells.icon or cells.Icon end
+            if col.key == "GoodsName" then icon = cells.goodsIcon end
+        end
+        if icon then
+            icon:SetShown(visible)
+            if visible then icon:SetPoint("LEFT", parent, "LEFT", x, 0) end
+        end
+        if visible then
+            local width = col.width and col.width*scale or free
+            local reserveIconSpace = isRow and (col.key == "Name" or col.key == "GoodsName")
+            local inset = reserveIconSpace and 31 or 0
+            if not isRow and cell.Label then
+                cell.Label:ClearAllPoints()
+                cell.Arrow:ClearAllPoints()
+                local align = col.key == "Total" and "CENTER" or col.justify
+                cell.Label:SetPoint(align, cell, align, 0, 0)
+                cell.Label:SetJustifyH(align)
+                if col.justify == "RIGHT" then
+                    cell.Arrow:SetPoint("RIGHT", cell.Label, "LEFT", -TABLE_SORT_ARROW_GAP, 0)
+                else
+                    cell.Arrow:SetPoint("LEFT", cell.Label, "RIGHT", TABLE_SORT_ARROW_GAP, 0)
+                end
+            end
+            cell:ClearAllPoints()
+            cell:SetPoint("LEFT",parent,"LEFT",x+inset,0)
+            cell:SetWidth(math.max(1,width-inset))
+            if isRow and col.key=="Actions" then
+                (cells.buy or cells.PurchaseButton):SetWidth(width*0.36)
+                cells.ScanButton:SetWidth(width*0.64-5)
+            end
+            x = x+width+4
+        end
+    end
+end
+
+local function AddWritZoneOptions(group, col, refresh)
+    local names, ids = {}, {}
+    local side = UnitFactionGroup("player")
+    for id, writ in pairs(WCH.Writs) do
+        if not writ.faction or writ.faction == side or WCH:HasWrit(id) then
+            local location = GetTurnInLocation(writ.turnIn)
+            local mapID = location and location.map or 0
+            if not names[mapID] then
+                local info = location and C_Map.GetMapInfo(mapID)
+                names[mapID] = info and info.name or WCH:L("Unconfirmed")
+                ids[#ids+1] = mapID
+            end
+        end
+    end
+    table.sort(ids, function(a,b)
+        if names[a] == names[b] then return a < b end
+        return names[a] < names[b]
+    end)
+    local settings = WCH:GetUISettings()
+    local function selected(id)
+        if settings.writZoneSelection then return settings.writZoneSelection[id] == true end
+        return ColumnVisible(col, writColumns)
+    end
+    for _, mapID in ipairs(ids) do
+        group:CreateCheckbox(names[mapID], selected, function(id)
+            local selection = {}
+            for _, zone in ipairs(ids) do selection[zone] = selected(zone) end
+            selection[id] = not selection[id]
+            settings.writZoneSelection = selection
+            settings.writColumns = settings.writColumns or {}
+            settings.writColumns.Zone = true
+            refresh()
+        end, mapID)
+    end
+end
+
+local function CreateColumnsButton(parent, anchor, columns, refresh)
+    local columnsButton = CreateLocalizedButton(parent, 94, 24, "Columns")
+    columnsButton:SetPoint("RIGHT", anchor, "LEFT", -6, 0)
+    columnsButton:SetScript("OnClick", function(button)
+        MenuUtil.CreateContextMenu(button, function(_, root)
+            local visibleCount = 0
+            for _, col in ipairs(columns) do
+                if ColumnVisible(col, columns) then visibleCount = visibleCount + 1 end
+            end
+            for _, col in ipairs(columns) do
+                local check = root:CreateCheckbox(WCH:L(col.label, WCH:L("reward")), function(choice) return ColumnVisible(choice, columns) end, function(choice)
+                    local settings = WCH:GetUISettings()
+                    settings[columns.preference] = settings[columns.preference] or {}
+                    settings[columns.preference][choice.key] = not ColumnVisible(choice, columns)
+                    if columns == writColumns and choice.key == "Zone" then
+                        if settings.writColumns.Zone then
+                            settings.writZoneSelection = nil
+                        else
+                            settings.writZoneSelection = {}
+                        end
+                    end
+                    refresh()
+                end, col)
+                if columns == writColumns and col.key == "Zone" then
+                    AddWritZoneOptions(check, col, refresh)
+                end
+                check:SetEnabled(visibleCount > 1 or not ColumnVisible(col, columns))
+            end
+        end)
+    end)
+    return columnsButton
+end
+
+function UI:CreateWritPrices(parent)
+    local p = CreateFrame("Frame", nil, parent)
+    self.WritPrices = p
+    p:SetPoint("TOPLEFT", 8, -65)
+    p:SetPoint("BOTTOMRIGHT", -26, 8)
+    p.rows, p.headers = {}, {}
+    local prefs = WCH:GetUISettings().writColumns
+    if prefs and prefs.Pouch ~= nil then
+        prefs.Pouch = nil
+        local anyVisible = false
+        for _, col in ipairs(writColumns) do
+            if ColumnVisible(col) then anyVisible = true; break end
+        end
+        if not anyVisible then prefs.Name = true end
+    end
+    p.sort = {key = "rate", descending = false}
+    p.sortButtons = {}
+    local head = CreateFrame("Frame", nil, p, "BackdropTemplate")
+    head:SetPoint("TOPLEFT")
+    head:SetPoint("TOPRIGHT")
+    head:SetHeight(26)
+    StylePanel(head, unpack(THEME.sidebar))
+    local function addSort(key, label, justify)
+        local button = CreateTableSortButton(head, key, label, justify, p.sort, function()
+            self:RefreshWritPrices(true)
+        end, 12)
+        p.sortButtons[key] = button
+        return button
+    end
+    local headers = p.headers
+    for _, col in ipairs(writColumns) do
+        if col.sort then
+            headers[col.key] = addSort(col.sort, col.label, col.justify)
+        else
+            headers[col.key] = CreateLocalizedText(head, col.label, 12)
+            headers[col.key]:SetTextColor(unpack(THEME.muted))
+            headers[col.key]:SetJustifyH(col.justify)
+        end
+    end
+    local columns = CreateColumnsButton(p, self.SummaryScanAllButton, writColumns, function() self:RefreshWritPrices() end)
+    local check = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
+    check:SetSize(21, 21)
+    local pouch = CreateIconButton(p, 15, "item")
+    pouch:SetPoint("RIGHT", columns, "LEFT", -8, 0)
+    pouch.itemID = WCH.WritTiers.Journeyman.pouchID
+    p.rewardIcon = pouch
+    local label = CreateLocalizedText(p, "Include gold from", 12)
+    label:SetPoint("RIGHT", pouch, "LEFT", -3, 0)
+    check:SetPoint("RIGHT", label, "LEFT", -2, 0)
+    p.rewardLabel = label
+    check:SetScript("OnClick", function()
+        WCH:GetUISettings().includeWritReward = check:GetChecked() == true
+        self:RefreshWritPrices(true)
+    end)
+    p.includeReward = check
+    p.note = CreateLocalizedText(p, "Bulk prices are estimates. Scan a row to check the required lots.", 12)
+    p.note:SetPoint("BOTTOMLEFT")
+    p.note:SetTextColor(unpack(THEME.muted))
+    p.scroll = CreateFrame("ScrollFrame", "CrateScoutWritPriceScroll", p, "UIPanelScrollFrameTemplate")
+    p.scroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -3)
+    p.scroll:SetPoint("BOTTOMRIGHT", 0, 22)
+    p.content = CreateFrame("Frame", nil, p.scroll)
+    p.content:SetSize(1,1)
+    p.scroll:SetScrollChild(p.content)
+    p:SetScript("OnSizeChanged", function(_,w)
+        p.content:SetWidth(math.max(1,w))
+        LayoutStatColumns(p,head,headers,false)
+        for _, row in ipairs(p.rows) do LayoutStatColumns(p,row,row,true) end
+    end)
+    p.header = head
+end
+
+
+
+local function CreateWritPriceRow(p,index)
+    local row = CreateFrame("Button",nil,p.content,"BackdropTemplate")
+    StylePanel(row, unpack(index%2==1 and THEME.raised or THEME.surface))
+    row.goodsIcon = CreateGoodsIcon(row)
+    row.icon = CreateIconButton(row, 23, "item")
+    row.icon:SetPoint("LEFT", SUMMARY_SIDE_INSET, 0)
+    row.Name = CreateText(row, "", 13)
+    row.Name:SetJustifyH("LEFT")
+    row.Name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+    row.Actions = CreateFrame("Frame", nil, row)
+    row.Actions:SetHeight(24)
+    for _, column in ipairs(writColumns) do
+        if column.key ~= "Actions" and column.key ~= "Name" then
+            local cell = CreateText(row, "", column.key == "UnitReward" and 15 or 13)
+            cell:SetJustifyH(column.justify)
+            row[column.key] = cell
+        end
+    end
+    row.PriceSource:SetTextColor(unpack(THEME.muted))
+    row.buy = CreateLocalizedButton(row.Actions, 57, 24, "Buy")
+    row.buy:SetPoint("RIGHT")
+    row.buy:SetScript("OnClick", function() WCH.Auction:BuyWrit(row.id) end)
+    row.ScanButton = CreateFlatButton(row.Actions, 95, 24, "", "accent")
+    row.ScanButton:SetPoint("LEFT")
+    row.ScanButton:SetScript("OnClick",function()
+        local auction = WCH.Auction
+        if auction.purchaseFlow and auction.purchaseFlow.writID == row.id then
+            auction:CancelPurchase()
+        else
+            auction:StartWritScan(row.id)
+        end
+    end)
+    row:SetScript("OnClick",function()
+        if WCH.Auction.isScanning or WCH.Auction.purchaseFlow then return end
+        UI.OrdersPanel.focusedWrit = row.id
+        UI.OrdersPanel.tier = WCH.Writs[row.id].tier
+        UI:SetPage("Orders")
+        for _,r in ipairs(UI.OrdersPanel.rows) do
+            if r:IsShown() and r.Writ.icon.itemID == row.id then
+                local _,_,_,_,y = r:GetPoint(1)
+                local scroll = UI.OrdersPanel.scroll
+                local offset = -y - (scroll:GetHeight() - r:GetHeight()) / 2
+                local maximum = math.max(0, UI.OrdersPanel.content:GetHeight() - scroll:GetHeight())
+                scroll:SetVerticalScroll(math.max(0, math.min(offset, maximum)))
+                break
+            end
+        end
+    end)
+    return row
+end
+
+local function FormatSignedCopper(value)
+    if not value then return "—" end
+    local amount = FormatCopper(math.floor(math.abs(value) + 0.5))
+    return value < 0 and "-" .. amount or amount
+end
+
+function UI:RefreshWritPrices(reset)
+    local p = self.WritPrices
+    local includeReward = WCH:GetUISettings().includeWritReward == true
+    p.includeReward:SetChecked(includeReward)
+    p.rewardIcon.IconTexture:SetTexture(GetItemIcon(p.rewardIcon.itemID) or "Interface/Icons/INV_Misc_Bag_10_Black")
+    p.includeReward:SetHitRectInsets(0, -p.rewardLabel:GetStringWidth()-2, 0, 0)
+    LayoutStatColumns(p,p.header,p.headers,false)
+    local sortVisible, fallback
+    for _, col in ipairs(writColumns) do
+        if col.sort and ColumnVisible(col) then
+            if col.sort == p.sort.key then sortVisible = true end
+            if not fallback or col.sort == "rate" then fallback = col.sort end
+        end
+    end
+    if not sortVisible then p.sort.key, p.sort.descending = fallback or "rate", false end
+    local side = UnitFactionGroup("player")
+    local entries = {}
+    local zones = WCH:GetUISettings().writZoneSelection
+    for id,w in pairs(WCH.Writs) do
+        local owned = WCH:HasWrit(id)
+        local location = GetTurnInLocation(w.turnIn)
+        if (owned or not w.faction or w.faction==side) and (not zones or zones[location and location.map or 0]) then
+            local saved = WCH.DB.writPrices and WCH.DB.writPrices[id]
+            local scroll = saved and saved.scroll
+            local goods = saved and saved.goods
+            local zone = location and C_Map.GetMapInfo(location.map)
+            local tier = WCH.WritTiers[w.tier]
+            local rep = tier.reputation
+            local total = goods and scroll and (goods + scroll)
+            if total and includeReward then total = total - tier.estimatedPouchCopper end
+            entries[#entries+1]={id=id,catalogName=w.name,name=WCH:GetLocalizedItemName(id),goodsName=WCH:GetLocalizedItemName(w.itemID,w.name),owned=owned,scroll=scroll,goods=goods,total=total,rep=rep,
+                zone=zone and zone.name, rate=total and total*100/rep, source=saved and saved.unconfirmed and WCH:L("Unconfirmed") or saved and saved.missingLots and WCH:L("No exact lots") or total and WCH:L(saved.exact and "By lots" or "Estimate")}
+        end
+    end
+    local key = GetWritSortKey(entries, p.sort.key)
+    table.sort(entries,function(a,b)
+        local x,y=a[key],b[key]
+        if x==y then return a.id<b.id end
+        if x==nil then return false end
+        if y==nil then return true end
+        if p.sort.descending then return x>y end
+        return x<y
+    end)
+    RefreshTableSortButtons(p.sortButtons, p.sort)
+    local height = WCH:GetUISettings().compactTables and 33 or SUMMARY_ROW_HEIGHT
+    local auction = WCH.Auction
+    local canScan = auction:IsAuctionHouseOpen() and not auction.isScanning and not auction.purchaseFlow
+    for i,e in ipairs(entries) do
+        local row=p.rows[i] or CreateWritPriceRow(p,i)
+        p.rows[i]=row
+        LayoutStatColumns(p,row,row,true)
+        row.id=e.id
+        row:SetPoint("TOPLEFT",0,-(i-1)*(height+2))
+        row:SetPoint("TOPRIGHT",0,-(i-1)*(height+2))
+        row:SetHeight(height)
+        local writMark, goodsMark = GetInventoryMarkers(row, i, WCH.Writs[e.id], e.owned)
+        row.icon.itemID = e.id
+        row.icon.IconTexture:SetTexture(GetItemIcon(e.id) or "Interface/Icons/INV_Misc_QuestionMark")
+        local writ = WCH.Writs[e.id]
+        row.Name:SetText(WCH:ColorItemName(e.id,e.name) .. writMark .. (row.GoodsName:IsShown() and "" or goodsMark))
+        local quantity = writ.quantity > 1 and (" ×"..writ.quantity) or ""
+        row.goodsIcon.itemID = writ.itemID
+        row.goodsIcon.fallbackName = e.goodsName
+        row.goodsIcon.IconTexture:SetTexture(GetItemIcon(writ.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
+        row.GoodsName:SetText(WCH:ColorItemName(writ.itemID,e.goodsName)..quantity..goodsMark)
+        row.Scroll:SetText(e.scroll and FormatCopper(e.scroll) or "—")
+        row.GoodsPrice:SetText(e.goods and FormatCopper(e.goods) or "—")
+
+        row.Reward:SetText("+"..e.rep)
+        row.Total:SetText(FormatSignedCopper(e.total))
+        row.UnitReward:SetText(FormatSignedCopper(e.rate))
+        row.UnitReward:SetTextColor(unpack(e.rate and THEME.green or THEME.muted))
+        row.Zone:SetText(e.zone or "—")
+        row.PriceSource:SetText(e.source or WCH:L("No prices"))
+        local flow = auction.purchaseFlow
+        local buying = flow and flow.writID == e.id
+        row.ScanButton:SetText(WCH:L(buying and "Cancel" or "Scan"))
+        row.ScanButton:SetEnabled(canScan or buying)
+        row.buy:SetEnabled((canScan and auction:CanBuyWrit(e.id)) or (buying and flow.phase == "offer"))
+        row:Show()
+    end
+    for i=#entries+1,#p.rows do p.rows[i]:Hide() end
+    p.content:SetHeight(math.max(1,#entries*(height+2)-2))
+    UpdateScrollBarVisibility(p.scroll,p.content)
+    if reset then p.scroll:SetVerticalScroll(0) end
 end
 
 local function GetReagentCostData(crate, recipe)
@@ -1786,123 +2177,69 @@ local function GetCrateCostData(crate)
     return cratePrice, bestRecipe, bestMaterialCost, totalCost, totalUsesLots
 end
 
-local REAGENT_COLUMN_GAP = 14
-local REAGENT_PADDING = 10
-local REAGENT_ICON_SIZE = 24
-local REAGENT_NAME_X = REAGENT_PADDING + REAGENT_ICON_SIZE + 10
-local REAGENT_COLUMN_LABELS = { "Reagent", "Needed", "Unit price", "Per 1 %s", "Total cost" }
+local crateTableLabels = {"Item name", "Price per item", "Quantity", "Total cost", "Reward", "Per 1 %s"}
 
-local function CreateReagentCells(parent, fontSize)
-    local cells = {}
-    for index = 1, 5 do
-        local cell = CreateText(parent, "", fontSize)
-        cell:SetJustifyH(index == 1 and "LEFT" or "RIGHT")
-        cell:SetWordWrap(index == 1)
-        cells[index] = cell
-    end
-    return cells
-end
-
-local function EnsureReagentRow(self, index)
-    local row = self.ReagentRows[index]
-    if row then return row end
-
-    row = CreateFrame("Frame", nil, self.ReagentContent, "BackdropTemplate")
-    local fill = index % 2 == 0 and THEME.surface or THEME.raised
-    StylePanel(row, fill[1], fill[2], fill[3], 1)
-
-    row.Icon = CreateIconButton(row, REAGENT_ICON_SIZE, "item")
-    row.Icon:SetPoint("LEFT", row, "LEFT", REAGENT_PADDING, 0)
-    row.Cells = CreateReagentCells(row, 13)
-    self.ReagentRows[index] = row
-    return row
-end
-
-local function PlaceReagentCells(parent, cells, offsets, widths, nameOffset)
-    for index, cell in ipairs(cells) do
-        local offset = index == 1 and nameOffset or offsets[index]
-        cell:ClearAllPoints()
-        cell:SetPoint("LEFT", parent, "LEFT", offset, 0)
-        cell:SetWidth(index == 1 and widths[1] - offset or widths[index])
-    end
-end
-
-LayoutReagentTable = function(self, count)
-    local content = self.ReagentContent
-    if not content then return end
-    if count == 0 then
-        if self.ReagentColumns then self.ReagentColumns:Hide() end
-        content:SetHeight(self.ReagentEmptyText:IsShown() and 32 or 1)
-        UpdateScrollBarVisibility(self.ReagentScroll, content)
-        return
-    end
-
+LayoutReagentTable = function(self)
+    local width = self.ReagentContent:GetWidth()
     local header = self.ReagentColumns
-    if not header then
-        header = CreateFrame("Frame", nil, content, "BackdropTemplate")
-        header:SetPoint("TOPLEFT")
-        header:SetHeight(28)
-        StylePanel(header, THEME.sidebar[1], THEME.sidebar[2], THEME.sidebar[3], 1)
-        header.Buttons = {}
-        local function RefreshSortedReagents()
-            self:RefreshDetails()
+    local count = self.VisibleReagentCount or 0
+    local gap, nameX = 10, 46
+    local widths = {}
+    for col, button in ipairs(header.Buttons) do
+        widths[col] = math.ceil(GetTextWidth(button.Label)) + TABLE_SORT_ARROW_SIZE + TABLE_SORT_ARROW_GAP
+    end
+    local scanWidth, buyWidth = 50, 40
+    for i = 1, count do
+        local row = self.ReagentRows[i]
+        for col = 2,#widths do
+            widths[col] = math.max(widths[col], math.ceil(GetTextWidth(row.Cells[col])) + 2)
         end
-        for column, label in ipairs(REAGENT_COLUMN_LABELS) do
-            header.Buttons[column] = CreateTableSortButton(header, column, label,
-                column == 1 and "LEFT" or "RIGHT", self.ReagentSort, RefreshSortedReagents, 12)
+        if row.isCrate then
+            scanWidth = math.max(scanWidth, math.ceil(GetTextWidth(row.scan:GetFontString()))+20)
+            buyWidth = math.max(buyWidth, math.ceil(GetTextWidth(row.buy:GetFontString()))+16)
         end
-        self.ReagentColumns = header
     end
-
-    local favorIcon = GetFavorIcon()
-    local favorLabel = favorIcon and string.format("|T%s:14:14|t", tostring(favorIcon))
-        or WCH:L("reward")
-    header.Buttons[4].Label:SetText(WCH:L("Per 1 %s", favorLabel))
-    RefreshTableSortButtons(header.Buttons, self.ReagentSort)
-
-    local width = content:GetWidth()
-    local widths = { 0, 54, 110, 116, 110 }
-    local numericWidth = 0
-    for column = 2, #widths do
-        local textWidth = GetTextWidth(header.Buttons[column].Label) + TABLE_SORT_ARROW_SIZE + TABLE_SORT_ARROW_GAP
-        for index = 1, count do
-            textWidth = math.max(textWidth, GetTextWidth(self.ReagentRows[index].Cells[column]))
+    local actionsWidth = scanWidth+3+buyWidth
+    local reserved = 12+actionsWidth+#widths*gap
+    for col = 2,#widths do reserved = reserved+widths[col] end
+    widths[1] = math.max(nameX+1,width-reserved)
+    local function place(parent,cells,nameInset)
+        local x = 6
+        for col,w in ipairs(widths) do
+            local inset = col == 1 and nameInset or 0
+            cells[col]:SetPoint("LEFT",parent,"LEFT",x+inset,0)
+            cells[col]:SetWidth(w-inset)
+            x = x+w+gap
         end
-        widths[column] = math.max(widths[column], math.ceil(textWidth) + 4)
-        numericWidth = numericWidth + widths[column]
+        return x
     end
-
-    local maxNumericWidth = width * 0.63
-    local scale = math.min(1, maxNumericWidth / numericWidth)
-    local right = width - REAGENT_PADDING
-    local offsets = {}
-    for column = #widths, 2, -1 do
-        widths[column] = math.floor(widths[column] * scale)
-        offsets[column] = right - widths[column]
-        right = offsets[column] - REAGENT_COLUMN_GAP
+    header:SetWidth(width)
+    local actionsX = place(header,header.Buttons,0)
+    header.actions:SetWidth(actionsWidth)
+    header.actions:SetPoint("LEFT",header,"LEFT",actionsX,0)
+    local y = 0
+    for i = 1,count do
+        local row = self.ReagentRows[i]
+        row.Icon:SetPoint("LEFT",18,0)
+        place(row,row.Cells,nameX-6)
+        row.scan:SetWidth(scanWidth)
+        row.buy:SetWidth(buyWidth)
+        row.scan:SetPoint("LEFT",row,"LEFT",actionsX,0)
+        local nextRow = i<count and self.ReagentRows[i+1]
+        row.branchDown:SetShown(not row.isCrate and nextRow and not nextRow.isCrate or false)
+        if not row.isCrate then
+            local continues = i > 1 and not self.ReagentRows[i-1].isCrate
+            row.branchUp:SetPoint("TOPLEFT",row,"TOPLEFT",9,continues and 2 or 0)
+        end
+        row.branchUp:SetShown(not row.isCrate)
+        row.branchArm:SetShown(not row.isCrate)
+        local h = math.max(WCH:GetUISettings().compactTables and 30 or 36, row.Cells[1]:GetStringHeight()+8)
+        row:SetSize(width,h)
+        row:SetPoint("TOPLEFT",0,-y)
+        y = y+h+2
     end
-    widths[1] = math.max(REAGENT_NAME_X + 1, right)
-
-    header:SetSize(width, 28)
-    PlaceReagentCells(header, header.Buttons, offsets, widths, REAGENT_PADDING)
-    header:Show()
-
-    local compact = WCH:GetUISettings().compactTables
-    local minRowHeight = compact and 30 or 36
-    local rowPadding = compact and 8 or 12
-    local y = 31
-    for index = 1, count do
-        local row = self.ReagentRows[index]
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        PlaceReagentCells(row, row.Cells, offsets, widths, REAGENT_NAME_X)
-        local rowHeight = math.max(minRowHeight, math.ceil(row.Cells[1]:GetStringHeight()) + rowPadding)
-        row:SetSize(width, rowHeight)
-        y = y + rowHeight + 2
-    end
-
-    content:SetHeight(y - 2)
-    UpdateScrollBarVisibility(self.ReagentScroll, content)
+    self.ReagentContent:SetHeight(math.max(1,y-2))
+    UpdateScrollBarVisibility(self.ReagentScroll,self.ReagentContent)
 end
 
 -- Create group and crate buttons
@@ -1948,105 +2285,23 @@ function UI:SetSelectedGroup(groupName)
         return
     end
 
+    self.ReagentScroll:SetVerticalScroll(0)
     self.SelectedGroup = groupName
     self.Page = "Details"
     self.ScanMessage = nil
     SelectCrateForGroup(self, groupName)
     self:RefreshTabs()
-    self:RefreshList()
     self:RefreshDetails()
     self:LayoutPanels(self.Frame:GetWidth(), self.Frame:GetHeight())
 end
 
 function UI:SetPage(page)
     if WCH.Auction and (WCH.Auction.isScanning or WCH.Auction.purchaseFlow) then return end
+    if self.Page == "Orders" and page ~= "Orders" then self.OrdersPanel.focusedWrit = nil end
     self.Page = page
     self:Refresh()
 end
 
-function UI:RefreshList()
-    if not self.ListContent then return end
-
-    for _, button in ipairs(self.CrateButtons) do
-        interfaceFonts[button:GetFontString()] = nil
-        button:Hide()
-    end
-    self.CrateButtons = {}
-
-    local y = -5
-    local visibleCount = 0
-    local buttonWidth, iconSize = 132, 18
-    local iconInset, textGap, indicatorInset = 6, 5, 22
-    local textWidth = buttonWidth - iconInset - iconSize - textGap - indicatorInset
-    for _, crate in ipairs(WCH.Crates) do
-        if crate.group == self.SelectedGroup then
-            local currentCrate = crate
-            local crateButton = CreateFlatButton(self.ListContent, buttonWidth, 23,
-                WCH:ColorItemName(currentCrate.itemID, WCH:GetCrateCategoryName(currentCrate)), "normal", "LEFT")
-            crateButton:SetPoint("TOPLEFT", 0, y)
-            crateButton.crate = currentCrate
-            crateButton.Icon = crateButton:CreateTexture(nil, "ARTWORK")
-            crateButton.Icon:SetSize(iconSize, iconSize)
-            crateButton.Icon:SetPoint("LEFT", crateButton, "LEFT", iconInset, 0)
-            local representativeItemID = currentCrate.recipes
-                and currentCrate.recipes[1]
-                and currentCrate.recipes[1].itemID
-            crateButton.Icon:SetTexture(
-                GetItemIcon(representativeItemID or currentCrate.itemID)
-                    or "Interface/Icons/INV_Misc_QuestionMark"
-            )
-            crateButton.ScanIndicator = crateButton:CreateTexture(nil, "OVERLAY")
-            crateButton.ScanIndicator:SetSize(10, 10)
-            crateButton.ScanIndicator:SetPoint("RIGHT", crateButton, "RIGHT", -8, 0)
-            local lastScan = WCH:GetLastScanTime(currentCrate.name)
-            if not lastScan then
-                crateButton.ScanIndicator:SetTexture("Interface\\COMMON\\Indicator-Red")
-            elseif (time() - lastScan) > (7 * 24 * 60 * 60) then
-                crateButton.ScanIndicator:SetTexture("Interface\\COMMON\\Indicator-Yellow")
-            else
-                crateButton.ScanIndicator:SetTexture("Interface\\COMMON\\Indicator-Green")
-            end
-            local buttonText = crateButton:GetFontString()
-            buttonText:ClearAllPoints()
-            buttonText:SetWidth(0)
-            buttonText:SetPoint("LEFT", crateButton.Icon, "RIGHT", textGap, 0)
-            buttonText:SetPoint("RIGHT", crateButton, "RIGHT", -indicatorInset, 0)
-            buttonText:SetJustifyH("LEFT")
-            buttonText:SetWordWrap(false)
-            local labelWidth = GetTextWidth(buttonText)
-            if labelWidth > textWidth then
-                local font, size, flags = buttonText:GetFont()
-                buttonText:SetFont(font, math.max(10, math.floor(size * textWidth / labelWidth)), flags)
-            end
-            if self.SelectedCrate == currentCrate then
-                crateButton:SetWCHSelected(true)
-            end
-            crateButton:SetScript("OnClick", function()
-                if WCH.Auction and (WCH.Auction.isScanning or WCH.Auction.purchaseFlow) then return end
-                UI.ScanMessage = nil
-                UI.SelectedCrate = currentCrate
-                for _, button in ipairs(UI.CrateButtons) do
-                    button:SetWCHSelected(button.crate == currentCrate)
-                end
-                UI:RefreshDetails()
-            end)
-            table.insert(self.CrateButtons, crateButton)
-            visibleCount = visibleCount + 1
-            y = y - 26
-        end
-    end
-    self.ListContent:SetHeight(math.max(1, visibleCount * 26))
-    UpdateScrollBarVisibility(self.ListScroll, self.ListContent)
-end
-
-local SUMMARY_ROW_HEIGHT = 39
-local SUMMARY_COLUMNS = {
-    { key = "Actions", label = "Actions", width = 158, justify = "CENTER" },
-    { key = "PriceSource", label = "Prices", width = 76, justify = "CENTER" },
-    { key = "Total", label = "Total cost", width = 103, justify = "RIGHT" },
-    { key = "Reward", label = "Reward", width = 77, justify = "RIGHT" },
-    { key = "UnitReward", label = "Per 1 %s", width = 104, justify = "RIGHT" },
-}
 local RUSSIAN_UPPERCASE = {
     ["а"] = "А", ["б"] = "Б", ["в"] = "В", ["г"] = "Г", ["д"] = "Д", ["е"] = "Е", ["ё"] = "Ё",
     ["ж"] = "Ж", ["з"] = "З", ["и"] = "И", ["й"] = "Й", ["к"] = "К", ["л"] = "Л", ["м"] = "М",
@@ -2082,17 +2337,6 @@ local function GetIdlePurchaseState(auction, crate)
     return true, WCH:L("Purchase scan ready")
 end
 
-local function PlaceSummaryColumns(parent, cells)
-    local right = SUMMARY_SIDE_INSET
-    for _, column in ipairs(SUMMARY_COLUMNS) do
-        local cell = cells[column.key]
-        cell:SetPoint("RIGHT", parent, "RIGHT", -right, 0)
-        cell:SetWidth(column.width)
-        right = right + column.width + 4
-    end
-    cells.Name:SetPoint("RIGHT", parent, "RIGHT", -right, 0)
-end
-
 local function EnsureSummarySortButtons(self)
     if self.SummarySortButtons then return self.SummarySortButtons end
 
@@ -2105,8 +2349,8 @@ local function EnsureSummarySortButtons(self)
     actions:SetTextColor(unpack(THEME.muted))
     actions:SetJustifyH("CENTER")
     buttons.Actions = actions
-    for _, column in ipairs(SUMMARY_COLUMNS) do
-        if column.key ~= "Actions" then
+    for _, column in ipairs(crateColumns) do
+        if column.key ~= "Actions" and column.key ~= "Name" then
             buttons[column.key] = CreateTableSortButton(header, column.key, column.label,
                 column.justify, self.SummarySort, RefreshSortedSummary, 12)
         end
@@ -2114,7 +2358,16 @@ local function EnsureSummarySortButtons(self)
     buttons.Name = CreateTableSortButton(header, "Name", "Crate", "LEFT",
         self.SummarySort, RefreshSortedSummary, 12)
     buttons.Name:SetPoint("LEFT", header, "LEFT", SUMMARY_SIDE_INSET, 0)
-    PlaceSummaryColumns(header, buttons)
+    self.CrateHeaderCells = {}
+    for key, cell in pairs(buttons) do self.CrateHeaderCells[key] = cell end
+    self.CrateColumnsButton = CreateColumnsButton(header, self.SummaryScanAllButton, crateColumns, RefreshSortedSummary)
+    header:HookScript("OnSizeChanged", function()
+        LayoutStatColumns(header,header,self.CrateHeaderCells,false,crateColumns)
+        for _, row in ipairs(self.SummaryRows) do
+            LayoutStatColumns(header,row,row,true,crateColumns)
+            row.goodsIcon:SetShown(row.GoodsName:IsShown() and row.goodsIcon.itemID ~= nil)
+        end
+    end)
     buttons.Actions = nil
     self.SummarySortButtons = buttons
     return buttons
@@ -2166,14 +2419,14 @@ local function EnsureSummaryRow(self, index)
         UI.ScanMessage = nil
         auction:StartScan(crate)
     end)
-    for _, column in ipairs(SUMMARY_COLUMNS) do
-        if column.key ~= "Actions" then
+    for _, column in ipairs(crateColumns) do
+        if column.key ~= "Actions" and column.key ~= "Name" then
             local cell = CreateText(row, "", column.key == "UnitReward" and 15 or 13)
             cell:SetJustifyH(column.justify)
             row[column.key] = cell
         end
     end
-    PlaceSummaryColumns(row, row)
+    row.goodsIcon = CreateGoodsIcon(row)
 
     local function ShowSummaryTooltip(owner)
         if not row.crate then return end
@@ -2199,10 +2452,11 @@ local function EnsureSummaryRow(self, index)
         if not crate then return end
         UI.SelectedGroup = crate.group
         UI.SelectedCrate = crate
+        UI.expandedCrates[crate.name] = true
+        UI.focusCrate = crate
         UI.Page = "Details"
         UI.ScanMessage = nil
         UI:RefreshTabs()
-        UI:RefreshList()
         UI:RefreshDetails()
         UI:LayoutPanels(UI.Frame:GetWidth(), UI.Frame:GetHeight())
     end)
@@ -2215,13 +2469,16 @@ function UI:RefreshBatchScanControls()
     local auction = WCH.Auction
     local batch = auction and auction.batchScan
     local auctionOpen = auction and auction:IsAuctionHouseOpen()
+    batch = self.ShowWritPrices and auction and auction.writScan or (not self.ShowWritPrices and batch and not auction.writScan)
     self.SummaryScanAllButton:SetText(WCH:L(batch and "Cancel scan all" or "Scan all prices"))
     if auctionOpen and (batch or (not auction.isScanning and not auction.purchaseFlow)) then
         self.SummaryScanAllButton:Enable()
     else
         self.SummaryScanAllButton:Disable()
     end
-    local status = auctionOpen and (WCH:FormatMessage(auction.batchStatus) or "")
+    local message = auction and auction.batchStatus
+    if self.ShowWritPrices then message = auction and auction.writStatus end
+    local status = auctionOpen and (WCH:FormatMessage(message) or "")
         or WCH:L("Open the Auction House before scanning.")
     self.SummaryBatchStatus:SetText(status)
     local color = auctionOpen and batch and THEME.orange or THEME.muted
@@ -2231,6 +2488,18 @@ end
 function UI:RefreshSummary(resetScroll)
     if not self.SummaryContent then return end
     self:RefreshBatchScanControls()
+    local orders = self.ShowWritPrices == true
+    self.StatsTabs.Crates:SetWCHSelected(not orders)
+    self.StatsTabs.Orders:SetWCHSelected(orders)
+    self.WritPrices:SetShown(orders)
+    for _, widget in ipairs({self.SummaryActionStatus, self.SummaryTableHeader, self.SummaryScroll, self.SummaryPriceNote}) do
+        widget:SetShown(not orders)
+    end
+    if orders then
+        self.SummaryEmptyText:Hide()
+        self:RefreshWritPrices(resetScroll)
+        return
+    end
     local previousScroll = resetScroll and 0 or self.SummaryScroll:GetVerticalScroll()
     local previousSelectedTop
     local scrollHeight = self.SummaryScroll:GetHeight()
@@ -2244,6 +2513,15 @@ function UI:RefreshSummary(resetScroll)
     local favorIcon = GetFavorIcon()
     local favorTexture = favorIcon and string.format("|T%s:14:14|t", tostring(favorIcon))
     local buttons = EnsureSummarySortButtons(self)
+    LayoutStatColumns(self.SummaryTableHeader,self.SummaryTableHeader,self.CrateHeaderCells,false,crateColumns)
+    local fallback, sortVisible
+    for _, col in ipairs(crateColumns) do
+        if col.key ~= "Actions" and ColumnVisible(col, crateColumns) then
+            if col.key == self.SummarySort.key then sortVisible = true end
+            if not fallback or col.key == "UnitReward" then fallback = col.key end
+        end
+    end
+    if not sortVisible then self.SummarySort.key, self.SummarySort.descending = fallback or "UnitReward", false end
     buttons.UnitReward.Label:SetText(WCH:L("Per 1 %s", favorTexture or WCH:L("reward")))
     RefreshTableSortButtons(buttons, self.SummarySort)
     self.SummaryActionStatus:SetText("")
@@ -2259,11 +2537,14 @@ function UI:RefreshSummary(resetScroll)
     local entries = {}
     for _, crate in ipairs(WCH.Crates) do
         local scannedAt = WCH:GetLastScanTime(crate.name)
-        local _, bestRecipe, _, totalCost, totalUsesLots = GetCrateCostData(crate)
+        local cratePrice, bestRecipe, goodsPrice, totalCost, totalUsesLots = GetCrateCostData(crate)
         local fullName = WCH:GetLocalizedItemName(crate.itemID, WCH:L(crate.name))
         entries[#entries + 1] = {
             crate = crate,
             bestRecipe = bestRecipe,
+            CratePrice = cratePrice,
+            GoodsPrice = goodsPrice,
+            GoodsName = bestRecipe and WCH:GetLocalizedItemName(bestRecipe.itemID, bestRecipe.name),
             Name = GetSummaryCrateName(fullName),
             fullName = fullName,
             Total = totalCost,
@@ -2299,7 +2580,19 @@ function UI:RefreshSummary(resetScroll)
         row.Icon.fallbackName = entry.fullName
         row.Icon.IconTexture:SetTexture(GetItemIcon(crate.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
         row.FullName = WCH:ColorItemName(crate.itemID, entry.fullName)
-        row.Name:SetText(WCH:ColorItemName(crate.itemID, entry.Name))
+        LayoutStatColumns(self.SummaryTableHeader,row,row,true,crateColumns)
+        local count = C_Item and C_Item.GetItemCount or GetItemCount
+        local owned = count and crate.itemID and (count(crate.itemID,false) or 0)>0
+        local recipe = entry.bestRecipe
+        local crateMark, goodsMark = GetInventoryMarkers(row,index,recipe,owned)
+        row.Name:SetText(WCH:ColorItemName(crate.itemID,entry.Name)..crateMark..(row.GoodsName:IsShown() and "" or goodsMark))
+        row.goodsIcon:SetShown(row.GoodsName:IsShown() and recipe ~= nil)
+        row.goodsIcon.itemID = recipe and recipe.itemID
+        row.goodsIcon.fallbackName = entry.GoodsName
+        row.goodsIcon.IconTexture:SetTexture(recipe and GetItemIcon(recipe.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
+        row.GoodsName:SetText(recipe and (WCH:ColorItemName(recipe.itemID,entry.GoodsName).." ×"..(recipe.quantity or 1)..goodsMark) or "—")
+        row.CratePrice:SetText(entry.CratePrice and FormatCopper(entry.CratePrice) or "—")
+        row.GoodsPrice:SetText(entry.GoodsPrice and FormatCopper(entry.GoodsPrice) or "—")
         row.UnitReward:SetText(entry.UnitReward and FormatCopper(entry.UnitReward) or "—")
         row.UnitReward:SetTextColor(unpack(entry.UnitReward and THEME.green or THEME.muted))
         row.Total:SetText(entry.Total and FormatCopper(entry.Total) or "—")
@@ -2366,176 +2659,227 @@ function UI:RefreshSummary(resetScroll)
     self.SummaryScroll:SetVerticalScroll(math.max(0, math.min(nextScroll, contentHeight - scrollHeight)))
 end
 
--- Display selected crate
-function UI:RefreshDetails()
-
-    local crate = self.SelectedCrate
-
-    if not crate then
-        self.DetailTitle:SetText(WCH:L("Select a crate"))
-        self.DetailIcon:Hide()
-        self.RewardLabel:SetText("")
-        self.RewardText:SetText("")
-        self.RewardIcon:Hide()
-        self.PurchaseTotalLabel:SetText("")
-        self.PurchaseTotalText:SetText("")
-        self.CratePriceText:SetText("")
-        self.BestOptionLabel:SetText("")
-        self.BestOptionIcon:Hide()
-        self.ScanDateText:SetText("")
-        self.ScanStatus:SetText("")
-        for _, row in ipairs(self.ReagentRows) do row:Hide() end
-        self.ReagentEmptyText:Hide()
-        self.VisibleReagentCount = 0
-        LayoutReagentTable(self, 0)
-        self.ScanButton:SetText(WCH:L("Scan prices"))
-        self.ScanButton:Disable()
-        self.PurchaseButton:SetText(WCH:L("Buy"))
-        self.PurchaseButton:Disable()
-        return
+local function CreateCrateTreeRow(self)
+    local row = CreateFrame("Button", nil, self.ReagentContent, "BackdropTemplate")
+    StylePanel(row, unpack(THEME.surface))
+    row.Icon = CreateIconButton(row, 21, "item")
+    row.minus = row:CreateTexture(nil, "ARTWORK")
+    row.minus:SetColorTexture(unpack(THEME.text))
+    row.minus:SetSize(10, 2)
+    row.minus:SetPoint("LEFT", 4, 0)
+    row.plusStem = row:CreateTexture(nil, "ARTWORK")
+    row.plusStem:SetColorTexture(unpack(THEME.text))
+    row.plusStem:SetSize(2, 10)
+    row.plusStem:SetPoint("CENTER", row.minus)
+    local function branch()
+        local line = row:CreateTexture(nil,"ARTWORK")
+        line:SetColorTexture(unpack(THEME.muted))
+        return line
     end
-
-    self.DetailTitle:SetText(WCH:ColorItemName(crate.itemID, WCH:GetLocalizedItemName(crate.itemID, WCH:L(crate.name))))
-    self.DetailIcon.itemID = crate.itemID
-    self.DetailIcon.fallbackName = WCH:L(crate.name)
-    self.DetailIcon.IconTexture:SetTexture(GetItemIcon(crate.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
-    self.DetailIcon:Show()
-
-    self.RewardLabel:SetText(WCH:L("Reward label"))
-    self.RewardText:SetText(tostring(crate.reward))
-    local favorIcon = GetFavorIcon()
-    if favorIcon then
-        self.RewardIcon.IconTexture:SetTexture(favorIcon)
-        self.RewardIcon:ClearAllPoints()
-        self.RewardIcon:SetPoint("LEFT", self.RewardText, "LEFT", self.RewardText:GetStringWidth() + 5, 0)
-        self.RewardIcon:Show()
-    else
-        self.RewardIcon:Hide()
+    row.branchUp = branch()
+    row.branchUp:SetWidth(1)
+    row.branchUp:SetPoint("TOPLEFT",row,"TOPLEFT",9,2)
+    row.branchUp:SetPoint("BOTTOMLEFT",row,"LEFT",9,0)
+    row.branchDown = branch()
+    row.branchDown:SetWidth(1)
+    row.branchDown:SetPoint("TOPLEFT",row,"LEFT",9,0)
+    row.branchDown:SetPoint("BOTTOMLEFT",row,"BOTTOMLEFT",9,0)
+    row.branchArm = branch()
+    row.branchArm:SetSize(9,1)
+    row.branchArm:SetPoint("LEFT",9,0)
+    row.Cells = {}
+    for i = 1, #crateTableLabels do
+        local cell = CreateText(row, "", 12)
+        cell:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
+        cell:SetWordWrap(i == 1)
+        row.Cells[i] = cell
     end
-
-    local cratePrice, bestRecipe, _, totalCost = GetCrateCostData(crate)
-    self.PurchaseTotalLabel:SetText(WCH:L("Total to pay:"))
-    self.PurchaseTotalText:SetText(totalCost and FormatCopper(totalCost) or "—")
-    local totalColor = totalCost and THEME.green or THEME.muted
-    self.PurchaseTotalText:SetTextColor(totalColor[1], totalColor[2], totalColor[3])
-    self.CratePriceText:SetText(WCH:L("Empty crate: %s", cratePrice and FormatCopper(cratePrice) or WCH:L("No price data")))
-
-    if bestRecipe then
-        self.BestOptionLabel:SetText(WCH:L("Best option:"))
-        self.BestOptionIcon.itemID = bestRecipe.itemID
-        self.BestOptionIcon.fallbackName = bestRecipe.name
-        self.BestOptionIcon.IconTexture:SetTexture(GetItemIcon(bestRecipe.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
-        self.BestOptionIcon:Show()
-    else
-        self.BestOptionLabel:SetText("")
-        self.BestOptionIcon:Hide()
-    end
-
-    local auction = WCH.Auction
-    local auctionOpen = auction and auction:IsAuctionHouseOpen()
-    local scanning = auction and auction.isScanning
-    local purchaseFlow = auction and auction.purchaseFlow
-    local scanMessage = WCH:FormatMessage(self.ScanMessage)
-    local canBuy, purchaseHint, stale
-    self.PurchaseButton:SetText(WCH:L("Buy"))
-    self.ScanButton:SetText(WCH:L((scanning or purchaseFlow) and "Cancel" or "Scan prices"))
-    if auctionOpen then
-        self.ScanButton:Enable()
-    else
-        self.ScanButton:Disable()
-    end
-    if not auctionOpen then
-        purchaseHint = WCH:L("Open the Auction House before scanning.")
-    elseif scanning then
-        purchaseHint = scanMessage or WCH:L("Scanning…")
-    elseif purchaseFlow then
-        purchaseHint = scanMessage
-        canBuy = purchaseFlow.phase == "offer"
-    else
-        canBuy, purchaseHint, stale = GetIdlePurchaseState(auction, crate)
-    end
-    if canBuy then
-        self.PurchaseButton:Enable()
-    else
-        self.PurchaseButton:Disable()
-    end
-
-    local lastScan = WCH:GetLastScanTime(crate.name)
-
-    if lastScan then
-        self.ScanDateText:SetText(WCH:L(
-            "Last successful scan: %s",
-            date("%d.%m.%Y %H:%M", lastScan)
-        ))
-    else
-        self.ScanDateText:SetText(WCH:L("No successful scan yet"))
-    end
-    local purchaseNotice = auction and WCH:FormatMessage(auction.purchaseNotices[crate.name])
-    if auctionOpen and not scanning and not purchaseFlow and purchaseNotice then
-        self.ScanStatus:SetText(purchaseNotice)
-        self.ScanStatus:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3])
-    elseif stale then
-        self.ScanStatus:SetText(purchaseHint)
-        self.ScanStatus:SetTextColor(1, 0.18, 0.12)
-    else
-        self.ScanStatus:SetText(purchaseHint or scanMessage or "")
-        if auctionOpen and (scanning or purchaseFlow) then
-            self.ScanStatus:SetTextColor(THEME.orange[1], THEME.orange[2], THEME.orange[3])
+    local total = row.Cells[4]
+    row.totalHover = CreateFrame("Frame", nil, row)
+    row.totalHover:SetAllPoints(total)
+    row.totalHover:SetMouseMotionEnabled(true)
+    row.totalHover:SetScript("OnEnter", function(owner)
+        local group = row.priceGroup
+        if not group then return end
+        local best = group.recipes[1]
+        local tooltip = OpenCustomTooltip(owner, "ANCHOR_RIGHT")
+        tooltip:SetText(WCH:L("Total cost"))
+        tooltip:AddDoubleLine(WCH:L("Crate"), FormatCopper(group.values[2]))
+        tooltip:AddDoubleLine(best.values[1].." ×"..best.values[3], FormatCopper(best.cost))
+        tooltip:AddDoubleLine(WCH:L("Total cost"), FormatCopper(group.values[4]))
+        ShowCustomTooltip(tooltip)
+    end)
+    row.totalHover:SetScript("OnLeave", HideCustomTooltip)
+    row.buy = CreateLocalizedButton(row, 52, 23, "Buy")
+    row.scan = CreateLocalizedButton(row, 86, 23, "Scan", "accent")
+    row.buy:SetPoint("LEFT",row.scan,"RIGHT",3,0)
+    row:SetScript("OnClick", function()
+        local name = row.crate.name
+        self.expandedCrates[name] = not self.expandedCrates[name]
+        self:RefreshDetails()
+    end)
+    row.scan:SetScript("OnClick", function()
+        local auction = WCH.Auction
+        if auction.isScanning then auction:CancelScan()
+        elseif auction.purchaseFlow then auction:CancelPurchase()
         else
-            self.ScanStatus:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3])
+            self.SelectedCrate = row.crate
+            auction:StartScan(row.crate)
         end
-    end
+    end)
+    -- Revisit stale-scan highlighting for grouped rows. Keep the last scan accessible.
+    row:HookScript("OnEnter", function()
+        if not row.isCrate then return end
+        local last = WCH:GetLastScanTime(row.crate.name)
+        local tooltip = OpenCustomTooltip(row, "ANCHOR_RIGHT")
+        tooltip:SetText(last and WCH:L("Last scan: %s", date("%d.%m.%Y %H:%M", last)) or WCH:L("Not scanned yet"))
+        ShowCustomTooltip(tooltip)
+    end)
+    row:HookScript("OnLeave", HideCustomTooltip)
+    row.buy:SetScript("OnClick", function()
+        self.SelectedCrate = row.crate
+        WCH.Auction:ConfirmPurchaseStep(row.crate)
+    end)
+    return row
+end
 
-    local entries = {}
-    local reward = math.max(1, crate.reward or 1)
-    for index, recipe in ipairs(crate.recipes or {}) do
-        local unitPrice, materialCost = GetReagentCostData(crate, recipe)
-        local total = materialCost and cratePrice and (materialCost + cratePrice)
-        entries[index] = {
-            recipe = recipe,
-            values = {
-                WCH:GetLocalizedItemName(recipe.itemID, recipe.name),
-                recipe.quantity or 1,
-                unitPrice,
-                total and (total / reward),
-                total,
-            },
-        }
+function UI:RefreshDetails()
+    if not self.ReagentContent then return end
+    local header = self.ReagentColumns
+    if not header then
+        header = CreateFrame("Frame", nil, self.RightPanel, "BackdropTemplate")
+        header:SetPoint("TOPLEFT",6,-66)
+        header:SetHeight(27)
+        StylePanel(header, unpack(THEME.sidebar))
+        header.Buttons = {}
+        for i,label in ipairs(crateTableLabels) do
+            header.Buttons[i] = CreateTableSortButton(header,i,label,i==1 and "LEFT" or "RIGHT",self.ReagentSort,function()
+                self.ReagentScroll:SetVerticalScroll(0)
+                self:RefreshDetails()
+            end,12)
+        end
+        for i=2,#crateTableLabels do
+            local button = header.Buttons[i]
+            button.Label:ClearAllPoints()
+            button.Label:SetPoint("RIGHT")
+            button.Arrow:ClearAllPoints()
+            button.Arrow:SetPoint("RIGHT", button.Label, "LEFT", -3, 0)
+        end
+        local actions = CreateLocalizedText(header,"Actions",12)
+        actions:SetWidth(141)
+        actions:SetJustifyH("CENTER")
+        header.actions = actions
+        self.ReagentColumns = header
+    end
+    local icon = GetFavorIcon()
+    local token = icon and ("|T"..icon..":14:14|t") or WCH:L("reward")
+    header.Buttons[6].Label:SetText(WCH:L("Per 1 %s",token))
+    RefreshTableSortButtons(header.Buttons,self.ReagentSort)
+    local groups = {}
+    local count = C_Item and C_Item.GetItemCount or GetItemCount
+    for _,crate in ipairs(WCH.Crates) do
+        if crate.group == self.SelectedGroup then
+            local cratePrice = GetCrateCostData(crate)
+            local recipes = {}
+            local owned = count and (count(crate.itemID,false) or 0) > 0
+            local anyReady = false
+            for _,recipe in ipairs(crate.recipes or {}) do
+                local unit,cost = GetReagentCostData(crate,recipe)
+                local ready = count and (count(recipe.itemID,false) or 0) >= (recipe.quantity or 1)
+                anyReady = anyReady or ready
+                recipes[#recipes+1] = {item=recipe, cost=cost, owned=ready, values={
+                    WCH:GetLocalizedItemName(recipe.itemID,recipe.name), unit, recipe.quantity or 1}}
+            end
+            -- Within one crate reward and crate price are constant. Material cost
+            -- therefore gives the same ranking even before the crate has a quote.
+            recipes = SortTableRows(recipes,function(r) return r.cost end,false)
+            local cost = recipes[1] and recipes[1].cost
+            local total = cost and cratePrice and cost + cratePrice
+            local reveal = false
+            if owned then
+                for i=2,#recipes do
+                    if recipes[i].owned then reveal = true; break end
+                end
+            end
+            if reveal and not self.autoExpandReady[crate.name] then self.expandedCrates[crate.name] = true end
+            self.autoExpandReady[crate.name] = reveal
+            groups[#groups+1] = {item=crate, recipes=recipes, owned=owned, ready=anyReady, values={
+                WCH:GetLocalizedItemName(crate.itemID,WCH:L(crate.name)),cratePrice,1,total,crate.reward,total and total/crate.reward}}
+        end
     end
     local sort = self.ReagentSort
-    if sort.key then
-        entries = SortTableRows(entries, function(entry) return entry.values[sort.key] end, sort.descending)
-    end
-
-    for index, entry in ipairs(entries) do
-        local recipe = entry.recipe
-        local itemID = recipe.itemID
-        local row = EnsureReagentRow(self, index)
-        row.Icon.itemID = itemID
-        row.Icon.fallbackName = recipe.name
-        row.Icon.IconTexture:SetTexture(GetItemIcon(itemID) or "Interface/Icons/INV_Misc_QuestionMark")
-        row.Cells[1]:SetText(WCH:ColorItemName(itemID, entry.values[1]))
-        row.Cells[2]:SetText(tostring(entry.values[2]))
-        for column = 3, 5 do
-            local price = entry.values[column]
-            row.Cells[column]:SetText(price and FormatCopper(price) or "—")
+    groups = SortTableRows(groups,function(g) return g.values[sort.key] end,sort.descending)
+    local auction = WCH.Auction
+    local open = auction:IsAuctionHouseOpen()
+    local busy = auction.isScanning or auction.purchaseFlow
+    self.ScanButton:SetEnabled(open and (not busy or auction.batchScan ~= nil))
+    self.ScanButton:SetText(WCH:L(auction.batchScan and "Cancel scan all" or "Scan all prices"))
+    local message = auction.batchScan and auction.batchStatus or self.ScanMessage
+    self.ScanStatus:SetText(open and (WCH:FormatMessage(message) or "") or WCH:L("Open the Auction House before scanning."))
+    local n = 0
+    local focusRow
+    local function render(group,entry)
+        n = n+1
+        local row = self.ReagentRows[n] or CreateCrateTreeRow(self)
+        self.ReagentRows[n] = row
+        local crate = group.item
+        local parent = entry == group
+        row.crate, row.isCrate = crate,parent
+        row.priceGroup = parent and group.values[4] and group or nil
+        row.totalHover:SetShown(row.priceGroup ~= nil)
+        if group.owned and (parent and group.ready or not parent and entry.owned) then
+            row:SetBackdropColor(0.15,0.23,0.12,1)
+        elseif entry.owned or (parent and group.ready) then
+            row:SetBackdropColor(0.23,0.12,0.27,1)
+        else
+            row:SetBackdropColor(unpack(parent and THEME.raised or THEME.surface))
         end
-
-        local priceColor = entry.values[5] and recipe == bestRecipe and THEME.green or THEME.text
-        for column = 4, 5 do
-            row.Cells[column]:SetTextColor(priceColor[1], priceColor[2], priceColor[3])
+        local expandable = parent and #group.recipes > 1
+        row.minus:SetShown(expandable)
+        row.plusStem:SetShown(expandable and not self.expandedCrates[crate.name])
+        row.Icon.itemID = entry.item.itemID
+        row.Icon.fallbackName = entry.values[1]
+        row.Icon.IconTexture:SetTexture(GetItemIcon(entry.item.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
+        row.Cells[1]:SetText(WCH:ColorItemName(entry.item.itemID,entry.values[1]) .. InventoryMark(entry.owned))
+        row.Cells[6]:SetTextColor(unpack(entry.values[6] and THEME.green or THEME.muted))
+        for i=2,#crateTableLabels do
+            local v = entry.values[i]
+            local display = "—"
+            if v then
+                if i==3 then display=tostring(v)
+                elseif i==5 then display=v.." "..token
+                else display=FormatCopper(v) end
+            end
+            row.Cells[i]:SetText(display)
+        end
+        row.scan:SetShown(parent)
+        row.buy:SetShown(parent)
+        if parent then
+            local flow = auction.purchaseFlow
+            local ownFlow = flow and flow.crate == crate
+            local cancel = ownFlow or (auction.isScanning and auction.currentCrate == crate and not auction.batchScan)
+            row.scan:SetText(WCH:L(cancel and "Cancel" or "Scan"))
+            row.scan:SetEnabled(open and (not busy or cancel))
+            row.buy:SetEnabled(open and (ownFlow and flow.phase=="offer" or not busy and GetIdlePurchaseState(auction,crate)))
+            if self.focusCrate == crate then focusRow = row end
         end
         row:Show()
     end
-    local rowCount = #entries
-    for index = rowCount + 1, #self.ReagentRows do
-        self.ReagentRows[index]:Hide()
+    for _,group in ipairs(groups) do
+        render(group,group)
+        for i,entry in ipairs(group.recipes) do
+            if i>1 and not self.expandedCrates[group.item.name] then break end
+            render(group,entry)
+        end
     end
-
-    self.ReagentEmptyText:SetShown(rowCount == 0)
-    self.VisibleReagentCount = rowCount
-    LayoutReagentTable(self, rowCount)
-    self.ReagentScroll:SetVerticalScroll(0)
+    for i=n+1,#self.ReagentRows do self.ReagentRows[i]:Hide() end
+    self.VisibleReagentCount = n
+    LayoutReagentTable(self)
+    if focusRow then
+        local _,_,_,_,y = focusRow:GetPoint()
+        self.ReagentScroll:SetVerticalScroll(math.min(-y,math.max(0,self.ReagentContent:GetHeight()-self.ReagentScroll:GetHeight())))
+        self.focusCrate = nil
+    end
 end
 
 function UI:SetScanStatus(message)
@@ -2569,7 +2913,6 @@ function UI:Refresh(pricesUpdated)
     elseif self.Page == "Settings" then
         self:RefreshSettings()
     else
-        self:RefreshList()
         self:RefreshDetails()
     end
     self:LayoutPanels(self.Frame:GetWidth(), self.Frame:GetHeight())

@@ -16,6 +16,7 @@ local Auction = {
     purchaseMaxAge = 10,
     purchaseConfirmationTimeout = 30,
     sessionScans = {},
+    browseKeys = {},
     purchaseNotices = {},
 }
 
@@ -50,7 +51,21 @@ function Auction:IsAPIAvailable()
         and Enum.AuctionHouseSortOrder.Price
 end
 
+local function WritPurchaseMessage(flow, message)
+    if flow and flow.writID and type(message) == "table" and message.key:find("^Crate purchased%.") then
+        return WCH:Message((message.key:gsub("^Crate purchased%.", "Scroll purchased."):gsub("reagents?", "goods")))
+    end
+    return message
+end
+
 function Auction:RefreshUI(message, pricesUpdated)
+    message = WritPurchaseMessage(self.purchaseFlow, message)
+    if self.purchaseFlow and self.purchaseFlow.writID and message then self.writStatus = message end
+    if self.writScan and message then
+        self.writStatus = message
+        if WCH.Interface and WCH.Interface.SummaryHeader then WCH.Interface:RefreshBatchScanControls() end
+        return
+    end
     if self.batchScan and message then
         self.batchStatus = message
         if WCH.Interface and WCH.Interface.RefreshBatchScanControls then
@@ -81,7 +96,7 @@ local function AddScanItem(items, byItemID, itemID, name, quantity, crateScan)
         item.quantitiesSeen[quantity] = true
         item.purchaseQuantities[#item.purchaseQuantities + 1] = quantity
     end
-    if not crateScan.items[itemID] then
+    if crateScan and not crateScan.items[itemID] then
         crateScan.items[itemID] = true
         crateScan.remaining = crateScan.remaining + 1
         item.crateScans[#item.crateScans + 1] = crateScan
@@ -96,7 +111,20 @@ function Auction:StartBatchScan()
     return self:StartPriceScan(WCH.Crates, true)
 end
 
-function Auction:StartPriceScan(crates, isBatch)
+function Auction:StartWritScan(id, tier)
+    local ids = {}
+    local faction = UnitFactionGroup("player")
+    for writID, writ in pairs(WCH.Writs) do
+        if (not id or writID == id) and (not tier or writ.tier == tier or (tier == "My writs" and WCH:HasWrit(writID)))
+            and (not writ.faction or writ.faction == faction or WCH:HasWrit(writID)) then
+            ids[#ids + 1] = writID
+        end
+    end
+    if #ids == 0 then return false end
+    return self:StartPriceScan({}, not id, ids)
+end
+
+function Auction:StartPriceScan(crates, isBatch, writIDs)
     if self.purchaseFlow then
         WCH:Print(WCH:L("Finish or cancel the purchase sequence first."))
         return false
@@ -113,7 +141,7 @@ function Auction:StartPriceScan(crates, isBatch)
         WCH:Print(WCH:L("The Auction House search API is unavailable in this client."))
         return false
     end
-    if #crates == 0 then
+    if #crates == 0 and (not writIDs or #writIDs == 0) then
         WCH:Print(WCH:L("This crate has no reagent options to scan."))
         return false
     end
@@ -139,6 +167,16 @@ function Auction:StartPriceScan(crates, isBatch)
         end
     end
 
+    self.writOffer = nil
+    if writIDs then
+        for _, id in ipairs(writIDs) do
+            local writ = WCH.Writs[id]
+            AddScanItem(items, byItemID, id, writ.name, 1)
+            AddScanItem(items, byItemID, writ.itemID, writ.name, writ.quantity)
+        end
+        self.writScan = {ids = writIDs, stock = {}, detailed = {}, trace = {}}
+        self.writStatus = nil
+    end
     self.batchScan = isBatch and { updated = 0, total = #crates } or nil
     self.batchStatus = nil
     local crate = not isBatch and crates[1] or nil
@@ -156,7 +194,7 @@ function Auction:StartPriceScan(crates, isBatch)
     self.throttleWaitStarted = nil
 
     local generation = self.generation
-    if isBatch then self:RefreshUI() end
+    if isBatch or writIDs then self:RefreshUI() end
     self:RefreshUI(WCH:Message("Preparing scan…"))
     if isBatch and C_AuctionHouse.SearchForItemKeys and C_AuctionHouse.GetBrowseResults then
         self:RequestBatchBrowse(generation)
@@ -183,7 +221,14 @@ function Auction:RequestBatchBrowse(generation)
     if not batch or self.generation ~= generation then return end
     local first = self.currentRecipeIndex
     if first > #self.items then
-        self:FinishScan(generation)
+        if batch.recheck and #batch.recheck > 0 then
+            self.items = batch.recheck
+            self.currentRecipeIndex = 1
+            batch.recheck = nil
+            self:RequestCurrentItem(generation)
+        else
+            self:FinishScan(generation)
+        end
         return
     end
 
@@ -195,6 +240,10 @@ function Auction:RequestBatchBrowse(generation)
     local function Fallback()
         if self.batchScan ~= batch or batch.browse ~= request then return end
         batch.browse = nil
+        if batch.recheck then
+            for _, item in ipairs(batch.recheck) do self.items[#self.items+1] = item end
+            batch.recheck = nil
+        end
         self:RefreshUI(WCH:Message("Bulk search unavailable. Checking items individually…"))
         C_Timer.After(self.queryDelay, function() self:RequestCurrentItem(generation) end)
     end
@@ -237,14 +286,19 @@ function Auction:OnBatchBrowseResults(isUpdate)
     end
 
     local found = {}
+    if self.writScan then for id in pairs(request.wanted) do self.writScan.stock[id] = nil end end
     local hasUnrelatedRows = false
     for _, result in ipairs(rows) do
         local id = result.itemKey and result.itemKey.itemID
         if request.wanted[id] then
             found[id] = true
+            if self.writScan and result.totalQuantity then
+                self.writScan.stock[id] = (self.writScan.stock[id] or 0) + result.totalQuantity
+            end
             local price = tonumber(result.minPrice)
             if price and price > 0 and (not request.prices[id] or price < request.prices[id]) then
                 request.prices[id] = price
+                self.browseKeys[id] = result.itemKey
             end
         else
             hasUnrelatedRows = true
@@ -263,7 +317,13 @@ function Auction:OnBatchBrowseResults(isUpdate)
 
     for index = request.first, request.last do
         local item = self.items[index]
-        self:RecordScanResult(item, request.prices[item.itemID])
+        local price = request.prices[item.itemID]
+        if self.writScan and (not price or self.writScan.stock[item.itemID] == 0) then
+            batch.recheck = batch.recheck or {}
+            batch.recheck[#batch.recheck+1] = item
+        else
+            self:RecordScanResult(item, price)
+        end
     end
     batch.browse = nil
     self.currentRecipeIndex = request.last + 1
@@ -296,7 +356,7 @@ function Auction:GetBestPurchaseRecipe(crate)
     return GetBestRecipe(crate)
 end
 
-GetPurchaseOffer = function(itemID, wanted, resultType)
+GetPurchaseOffer = function(itemID, wanted, resultType, resultKey)
     if resultType == "commodity" then
         local count = C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
         local rows = {}
@@ -305,17 +365,18 @@ GetPurchaseOffer = function(itemID, wanted, resultType)
             if result and tonumber(result.unitPrice) and tonumber(result.quantity) then rows[#rows + 1] = result end
         end
         table.sort(rows, function(a, b) return a.unitPrice < b.unitPrice end)
-        local remaining, maxUnitPrice = wanted, 0
+        local remaining, maxUnitPrice, lotCost = wanted, 0, 0
         for _, row in ipairs(rows) do
             local take = math.min(remaining, row.quantity)
             maxUnitPrice = math.max(maxUnitPrice, row.unitPrice)
+            lotCost = lotCost + take * row.unitPrice
             remaining = remaining - take
             if remaining <= 0 then break end
         end
         if remaining > 0 then return nil end
-        return { kind = "commodity", unitPrice = maxUnitPrice, totalPrice = maxUnitPrice * wanted }
+        return { kind = "commodity", unitPrice = maxUnitPrice, totalPrice = maxUnitPrice * wanted, lotCost = lotCost }
     end
-    local key = C_AuctionHouse.MakeItemKey(itemID)
+    local key = resultKey or C_AuctionHouse.MakeItemKey(itemID)
     local exact = FindExactLotCombination(key, wanted)
     return exact and { kind = "item", lots = exact.lots, totalPrice = exact.cost } or nil
 end
@@ -362,8 +423,11 @@ FindExactLotCombination = function(itemKey, wanted)
     local dp = { [0] = { cost = 0, lots = {} } }
     for index = 1, n do
         local lot = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
-        local qty, cost = lot and tonumber(lot.quantity), lot and tonumber(lot.buyoutAmount)
+        local qty, cost = lot and tonumber(lot.quantity or 1), lot and tonumber(lot.buyoutAmount)
         if lot and lot.auctionID and qty and qty > 0 and cost and cost > 0 then
+            -- Item searches group equal-price auctions. The returned auctionID
+            -- buys one item; quantity is the supply at this price.
+            if wanted == 1 then qty = 1 end
             for have = wanted, qty, -1 do
                 local prev = dp[have - qty]
                 if prev then
@@ -381,6 +445,59 @@ FindExactLotCombination = function(itemKey, wanted)
     return dp[wanted]
 end
 
+function Auction:CanBuyWrit(id)
+    local offer = self.writOffer
+    return offer and offer.id == id and GetTime() < offer.expires
+end
+
+function Auction:BuyWrit(id)
+    if not self:IsAuctionHouseOpen() or self.isScanning then return false end
+    if self.purchaseFlow then
+        if self.purchaseFlow.writID ~= id then return false end
+    else
+        if not self:CanBuyWrit(id) then return false end
+        local cached, writ = self.writOffer, WCH.Writs[id]
+        self.writOffer = nil
+        local steps = {
+            {itemID=id, quantity=1, name=WCH:GetLocalizedItemName(id)},
+            {itemID=writ.itemID, quantity=writ.quantity, name=WCH:GetLocalizedItemName(writ.itemID)},
+        }
+        self.purchaseFlow = {writID=id, steps=steps, step=steps[1], stepIndex=1,
+            phase="offer", offer=cached.offer, offerExpiresAt=cached.expires, lotIndex=1}
+    end
+    return self:ConfirmPurchaseStep()
+end
+
+local function InvalidateFlowOffers(flow)
+    if flow.crate then WCH:InvalidatePurchaseOffers(flow.crate.name) end
+end
+
+local movedBuyDialog
+
+local function RestoreBuyDialog(dialog)
+    local saved = movedBuyDialog
+    if not saved or saved.dialog ~= dialog then return end
+    movedBuyDialog = nil
+    dialog:ClearAllPoints()
+    for _, point in ipairs(saved.points) do dialog:SetPoint(unpack(point, 1, 5)) end
+    dialog:SetFrameStrata(saved.strata)
+    dialog:SetFrameLevel(saved.level)
+end
+
+local function PositionBuyDialog(dialog)
+    if not dialog or not dialog:IsShown() or movedBuyDialog then return end
+    local saved = {dialog=dialog, points={}, strata=dialog:GetFrameStrata(), level=dialog:GetFrameLevel()}
+    for i = 1, dialog:GetNumPoints() do saved.points[i] = {dialog:GetPoint(i)} end
+    if not dialog.CrateScoutRestoreHook then
+        dialog:HookScript("OnHide", RestoreBuyDialog)
+        dialog.CrateScoutRestoreHook = true
+    end
+    movedBuyDialog = saved
+    dialog:ClearAllPoints()
+    dialog:SetPoint("TOP", UIParent, "TOP", 0, -64)
+    dialog:SetFrameStrata("FULLSCREEN_DIALOG")
+end
+
 function Auction:ConfirmPurchaseStep(crate)
     local flow = self.purchaseFlow
     if not flow then
@@ -390,8 +507,8 @@ function Auction:ConfirmPurchaseStep(crate)
     end
     if crate and flow.crate ~= crate then return false end
     if flow.phase ~= "offer" then return false end
-    if (flow.stepIndex == 1 and not self:IsPurchaseScanFresh(flow.crate))
-        or (flow.stepIndex > 1 and GetTime() >= flow.offerExpiresAt) then
+    if (flow.stepIndex == 1 and flow.crate and not self:IsPurchaseScanFresh(flow.crate))
+        or (flow.offerExpiresAt and GetTime() >= flow.offerExpiresAt) then
         local message = flow.stepIndex == 1 and "Scan is stale; scan again before buying."
             or "Crate purchased. The reagent offer expired."
         return self:CancelPurchase(WCH:Message(message))
@@ -408,8 +525,9 @@ function Auction:ConfirmPurchaseStep(crate)
             return self:CancelPurchase(WCH:Message("The Auction House purchase window is unavailable."))
         end
         local ok = pcall(frame.StartCommoditiesPurchase, frame, step.itemID, step.quantity, offer.unitPrice, offer.totalPrice)
+        if ok then PositionBuyDialog(frame.BuyDialog) end
         if not ok then
-            WCH:InvalidatePurchaseOffers(flow.crate.name)
+            InvalidateFlowOffers(flow)
             return self:CancelPurchase(WCH:Message("Auction offer expired; scan prices again."))
         end
     else
@@ -421,7 +539,7 @@ function Auction:ConfirmPurchaseStep(crate)
         flow.awaitingAuctionID = lot.auctionID
         local ok = pcall(frame.StartItemBuyout, frame, lot.auctionID, lot.buyoutAmount)
         if not ok then
-            WCH:InvalidatePurchaseOffers(flow.crate.name)
+            InvalidateFlowOffers(flow)
             return self:CancelPurchase(WCH:Message("Auction offer expired; scan prices again."))
         end
     end
@@ -430,7 +548,7 @@ function Auction:ConfirmPurchaseStep(crate)
     C_Timer.After(self.purchaseConfirmationTimeout, function()
         if Auction.purchaseFlow == flow and flow.phase == "confirming"
             and flow.step == step and flow.lotIndex == lotIndex then
-            WCH:InvalidatePurchaseOffers(flow.crate.name)
+            InvalidateFlowOffers(flow)
             Auction:CancelPurchase(WCH:Message("Purchase confirmation was not received. Check the auction before trying again."))
         end
     end)
@@ -454,7 +572,7 @@ function Auction:PrepareReagentPurchase(flow)
             return
         end
         local ok = pcall(function()
-            local key = C_AuctionHouse.MakeItemKey(flow.step.itemID)
+            local key = self.browseKeys[flow.step.itemID] or C_AuctionHouse.MakeItemKey(flow.step.itemID)
             flow.searchSent = true
             C_AuctionHouse.SendSearchQuery(key,
                 {{ sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false }}, false)
@@ -487,7 +605,7 @@ function Auction:OnPurchaseSucceeded(auctionID, isCommodity)
         end
     end
     if flow.stepIndex == 1 then
-        WCH:InvalidatePurchaseOffers(flow.crate.name)
+        InvalidateFlowOffers(flow)
         self:PrepareReagentPurchase(flow)
         return
     end
@@ -498,7 +616,8 @@ function Auction:CancelPurchase(message)
     local flow = self.purchaseFlow
     if not flow then return end
     message = message or WCH:Message("Purchase sequence cancelled.")
-    self.purchaseNotices[flow.crate.name] = message
+    message = WritPurchaseMessage(flow, message)
+    if flow.writID then self.writStatus = message else self.purchaseNotices[flow.crate.name] = message end
     self.purchaseFlow = nil
     self:RefreshUI(message)
     return false
@@ -560,12 +679,13 @@ function Auction:RequestCurrentItem(generation)
         GetItemDisplayName(item)
     ))
 
-    local ok, itemKey = pcall(C_AuctionHouse.MakeItemKey, item.itemID)
+    local ok, itemKey = pcall(function() return self.browseKeys[item.itemID] or C_AuctionHouse.MakeItemKey(item.itemID) end)
     if not ok or not itemKey then
         self:CompleteCurrentItem(nil, generation)
         return
     end
 
+    item.requestingMore = false
     self.awaitingItemID = item.itemID
     self:RefreshUI(WCH:Message(
         "Scanning %d/%d: %s",
@@ -625,8 +745,8 @@ function Auction:FindCommodityPrice(itemID)
     return minimum
 end
 
-function Auction:FindItemPrice(itemID)
-    local itemKey = C_AuctionHouse.MakeItemKey(itemID)
+function Auction:FindItemPrice(itemID, resultKey)
+    local itemKey = resultKey or C_AuctionHouse.MakeItemKey(itemID)
     if not itemKey then
         return nil
     end
@@ -645,10 +765,10 @@ function Auction:FindItemPrice(itemID)
     return minimum
 end
 
-function Auction:OnSearchResults(itemID, resultType)
+function Auction:OnSearchResults(itemID, resultType, resultKey)
     local flow = self.purchaseFlow
     if flow and flow.phase == "searching" and flow.searchSent and itemID == flow.step.itemID then
-        local ok, offer = pcall(GetPurchaseOffer, itemID, flow.step.quantity, resultType)
+        local ok, offer = pcall(GetPurchaseOffer, itemID, flow.step.quantity, resultType, resultKey)
         if not ok or not offer then
             return self:CancelPurchase(WCH:Message("Crate purchased. No reagent lots for the required quantity."))
         end
@@ -667,11 +787,51 @@ function Auction:OnSearchResults(itemID, resultType)
         return
     end
 
+    local item = self.items[self.currentRecipeIndex]
+    local trace
+    if self.writScan and not self.batchScan then
+        local commodity = resultType == "commodity"
+        local key = commodity and itemID or resultKey
+        local getCount = commodity and C_AuctionHouse.GetNumCommoditySearchResults or C_AuctionHouse.GetNumItemSearchResults
+        local getRow = commodity and C_AuctionHouse.GetCommoditySearchResultInfo or C_AuctionHouse.GetItemSearchResultInfo
+        trace = {kind=resultType, key=key, attempt=self.retryCount+1, wanted=item.purchaseQuantities[1], rows=0, buyouts=0, samples={}}
+        self.writScan.trace[itemID] = trace
+        local captured, err = pcall(function()
+            trace.rows = getCount(key) or 0
+            for i=1,trace.rows do
+                local lot = getRow(key,i)
+                if lot then
+                    local price = tonumber(lot.buyoutAmount or lot.unitPrice)
+                    if price and price>0 then trace.buyouts = trace.buyouts+1 end
+                    if i<=5 then
+                        trace.samples[i]={id=lot.auctionID,qty=lot.quantity,buyout=lot.buyoutAmount,unit=lot.unitPrice,bid=lot.minBid,owners=lot.totalNumberOfOwners}
+                    end
+                end
+            end
+        end)
+        if not captured then trace.error=tostring(err) end
+    end
+    if self.writScan and not self.batchScan then
+        local commodity = resultType == "commodity"
+        local full, more, key
+        if commodity then
+            full, more, key = C_AuctionHouse.HasFullCommoditySearchResults, C_AuctionHouse.RequestMoreCommoditySearchResults, itemID
+        else
+            full, more, key = C_AuctionHouse.HasFullItemSearchResults, C_AuctionHouse.RequestMoreItemSearchResults, resultKey
+        end
+        if full and key and not full(key) then
+            if more and not item.requestingMore then
+                item.requestingMore = true
+                more(key)
+            end
+            return
+        end
+    end
     local ok, price = pcall(function()
         if resultType == "commodity" then
             return Auction:FindCommodityPrice(itemID)
         end
-        return Auction:FindItemPrice(itemID)
+        return Auction:FindItemPrice(itemID, resultKey)
     end)
 
     if not ok then
@@ -679,13 +839,25 @@ function Auction:OnSearchResults(itemID, resultType)
         price = nil
     end
 
-    local item = self.items[self.currentRecipeIndex]
     local offers = {}
     if item and item.purchaseQuantities then
         for _, quantity in ipairs(item.purchaseQuantities) do
-            local offerOK, offer = pcall(GetPurchaseOffer, itemID, quantity, resultType)
-            if offerOK and offer then offers[quantity] = offer end
+            local offerOK, offer = pcall(GetPurchaseOffer, itemID, quantity, resultType, resultKey)
+            if trace then
+                trace.matched = offerOK and offer ~= nil
+                if not offerOK then trace.error=tostring(offer) end
+            end
+            if not offerOK then
+                WCH:Debug(WCH:L("Could not read auction results: %s", tostring(offer)))
+                if self.writScan and not self.batchScan then return end
+            elseif offer then
+                offers[quantity] = offer
+            end
         end
+    end
+    if self.writScan and not self.batchScan and not next(offers) then
+        -- An empty first update can precede the actual lots. Let the query timer retry it.
+        if not ok or self.retryCount < self.retryLimit then return end
     end
     self:CompleteCurrentItem(price, self.generation, offers)
 end
@@ -696,6 +868,10 @@ function Auction:RecordScanResult(item, price, offers)
     end
     if item and offers and next(offers) then
         self.offerResults[item.itemID] = offers
+    end
+    if self.writScan then
+        self.writScan.detailed[item.itemID] = offers ~= nil
+        return
     end
     if item and self.batchScan then
         for _, crateScan in ipairs(item.crateScans) do
@@ -736,6 +912,57 @@ function Auction:FinishScan(generation)
         return
     end
 
+    if self.writScan then
+        local scan = self.writScan
+        local saved = WCH.DB.writPrices or {}
+        WCH.DB.writPrices = saved
+        local function cost(id, qty)
+            if scan.detailed[id] then
+                local offer = self.offerResults[id] and self.offerResults[id][qty]
+                return offer and (offer.lotCost or offer.totalPrice)
+            end
+            if scan.stock[id] and scan.stock[id] < qty then return nil end
+            return self.results[id] and self.results[id] * qty
+        end
+        for _, id in ipairs(scan.ids) do
+            local w = WCH.Writs[id]
+            local scroll, goods = cost(id, 1), cost(w.itemID, w.quantity)
+            local exact = scan.detailed[id] and scan.detailed[w.itemID] and scroll and goods
+            local missing = not self.batchScan and (not scroll or not goods)
+            if missing then
+                WCH.DB.writScanDiagnostics = WCH.DB.writScanDiagnostics or {}
+                WCH.DB.writScanDiagnostics[id] = {time=time(),scroll=scan.trace[id] or "no result event",
+                    goods=scan.trace[w.itemID] or "no result event"}
+            end
+            local previous = saved[id]
+            if missing and previous then
+                scroll = scroll or previous.scroll
+                goods = goods or previous.goods
+            end
+            saved[id] = {scroll=scroll, goods=goods, exact=not not exact, missingLots=missing and scan.detailed[id] and scan.detailed[w.itemID],
+                unconfirmed=missing and (not scan.detailed[id] or not scan.detailed[w.itemID]), scannedAt=time()}
+        end
+        if #scan.ids == 1 then
+            local id = scan.ids[1]
+            local result = saved[id]
+            if result.exact and result.scroll and result.goods then
+                local cached = {id=id, offer=self.offerResults[id][1], expires=GetTime()+self.purchaseMaxAge}
+                self.writOffer = cached
+                C_Timer.After(self.purchaseMaxAge, function()
+                    if Auction.writOffer == cached then
+                        Auction.writOffer = nil
+                        Auction:RefreshUI()
+                    end
+                end)
+            end
+        end
+        self.isScanning, self.writScan, self.batchScan = false, nil, nil
+        self.items, self.results, self.offerResults = {}, {}, {}
+        self.awaitingItemID = nil
+        self.writStatus = WCH:Message("Orders checked: %d", #scan.ids)
+        self:RefreshUI(nil, true)
+        return
+    end
     local crate = self.currentCrate
     local saved = crate and WCH:SaveCrateScan(crate.name, self.results, self.offerResults)
     local totalItems = #self.items
@@ -795,6 +1022,8 @@ function Auction:CancelScan(message)
         return
     end
 
+    local writScan = self.writScan
+    self.writScan = nil
     local batch = self.batchScan
     self.batchScan = nil
     self.generation = self.generation + 1
@@ -808,12 +1037,14 @@ function Auction:CancelScan(message)
     self.retryCount = 0
 
     message = message or WCH:Message("Scan cancelled.")
-    if batch then
+    if writScan then
+        self.writStatus = message
+    elseif batch then
         self.batchStatus = WCH:Message("%s\nUpdated crates: %d/%d.", message, batch.updated, batch.total)
         message = self.batchStatus
     end
     WCH:Print((WCH:FormatMessage(message):gsub("\n", " ")))
-    self:RefreshUI(message, batch and batch.updated > 0)
+    self:RefreshUI(not writScan and message or nil, not writScan and batch and batch.updated > 0)
 end
 
 local eventFrame = CreateFrame("Frame")
@@ -823,6 +1054,11 @@ eventFrame:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 eventFrame:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
 eventFrame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 eventFrame:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
+for _, event in ipairs({"ITEM_SEARCH_RESULTS_ADDED", "COMMODITY_SEARCH_RESULTS_ADDED"}) do
+    if not C_EventUtils or not C_EventUtils.IsEventValid or C_EventUtils.IsEventValid(event) then
+        pcall(eventFrame.RegisterEvent, eventFrame, event)
+    end
+end
 eventFrame:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
 eventFrame:RegisterEvent("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
 eventFrame:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
@@ -836,6 +1072,8 @@ eventFrame:SetScript("OnEvent", function(_, event, argument, notificationText, a
             WCH.Interface:OnAuctionHouseShown()
         end
     elseif event == "AUCTION_HOUSE_CLOSED" then
+        Auction.browseKeys = {}
+        Auction.writOffer = nil
         Auction.auctionHouseOpen = false
         Auction:CancelScan(WCH:Message("Auction House closed; scan cancelled."))
         Auction:CancelPurchase(WCH:Message("Auction House closed; purchase sequence cancelled."))
@@ -846,10 +1084,12 @@ eventFrame:SetScript("OnEvent", function(_, event, argument, notificationText, a
         Auction:OnBatchBrowseResults(true)
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         Auction:OnBatchBrowseResults(false)
-    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+        if Auction.items and Auction.items[Auction.currentRecipeIndex] and event == "ITEM_SEARCH_RESULTS_ADDED" then Auction.items[Auction.currentRecipeIndex].requestingMore = false end
         local itemID = argument and argument.itemID
-        Auction:OnSearchResults(itemID, "item")
-    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        Auction:OnSearchResults(itemID, "item", argument)
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
+        if Auction.items and Auction.items[Auction.currentRecipeIndex] and event == "COMMODITY_SEARCH_RESULTS_ADDED" then Auction.items[Auction.currentRecipeIndex].requestingMore = false end
         Auction:OnSearchResults(argument, "commodity")
     elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
         Auction:OnPurchaseSucceeded(argument, false)
@@ -862,7 +1102,7 @@ eventFrame:SetScript("OnEvent", function(_, event, argument, notificationText, a
     elseif event == "COMMODITY_PURCHASE_FAILED" or event == "AUCTION_HOUSE_SHOW_ERROR" then
         local flow = Auction.purchaseFlow
         if flow and flow.phase == "confirming" then
-            WCH:InvalidatePurchaseOffers(flow.crate.name)
+            InvalidateFlowOffers(flow)
             Auction:CancelPurchase(WCH:Message("Auction offer expired; scan prices again."))
         end
     end

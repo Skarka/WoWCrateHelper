@@ -4,9 +4,9 @@ local WCH = _G.CrateScout
 -- Quest IDs, objectives and available turn-ins checked against foreverbase.org/en/db/item/<writID>/.
 -- Item IDs provide localized names and icons from the client; English names are cache fallbacks.
 WCH.WritTiers = {
-    Journeyman = { envelopeID = 262888, reputation = 75 },
-    Expert = { envelopeID = 262889, reputation = 125 },
-    Artisan = { envelopeID = 262890, reputation = 200 },
+    Journeyman = { envelopeID = 262888, reputation = 75, pouchID = 284584, estimatedPouchCopper = 3000 },
+    Expert = { envelopeID = 262889, reputation = 125, pouchID = 284585, estimatedPouchCopper = 6000 },
+    Artisan = { envelopeID = 262890, reputation = 200, pouchID = 284586, estimatedPouchCopper = 10000 },
 }
 
 -- Keyed by the unsealed writ item ID. An absent turn-in means the destination is unverified.
@@ -253,3 +253,13 @@ WCH.WritLocations = {
     ["npc/9619"] = { map = 1449, x = 0.7160, y = 0.7600, ru = "Землепроходец Торва" },
     ["object/642320"] = { map = 1431, x = 0.2630, y = 0.3620, ru = "Потрепанный ящик" },
 }
+
+-- Match the specific quest-starting scroll, not its sealed envelope or delivery goods.
+function WCH:HasWrit(id)
+    local writ = self.Writs[id]
+    if C_QuestLog and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(writ.questID) then return true end
+    local getIndex = C_QuestLog and C_QuestLog.GetLogIndexForQuestID or GetQuestLogIndexByID
+    if getIndex and (getIndex(writ.questID) or 0) > 0 then return true end
+    local count = C_Item and C_Item.GetItemCount or GetItemCount
+    return count and (count(id, false) or 0) > 0 or false
+end
