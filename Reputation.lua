@@ -1,9 +1,9 @@
 local WCH = _G.CrateScout
 
 local camps = {
-    Alliance = { factionID = 2586, labelQuest = 98247, labelItem = 280179, name = "Azeroth Commerce Authority",
+    Alliance = { factionID = 2586, labelQuest = 98247, hiredQuest = 100360, deliveriesQuest = 100362, labelItem = 280179, name = "Azeroth Commerce Authority",
         recipient = "Marcy Baker in Redridge Mountains", recipientX = 0.096, recipientY = 0.710, vendor = "Dianne Softstep", vendorRu = "Дианна Мягкий Шаг", vendorRuGenitive = "Дианны Мягкий Шаг", map = 1433, x = 0.091, y = 0.767 },
-    Horde = { factionID = 2587, labelQuest = 98248, labelItem = 280180, name = "Durotar Supply and Logistics",
+    Horde = { factionID = 2587, labelQuest = 98248, hiredQuest = 100361, deliveriesQuest = 100363, labelItem = 280180, name = "Durotar Supply and Logistics",
         recipient = "Dokimi near the Crossroads", recipientX = 0.500, recipientY = 0.292, vendor = "Kurvelk Shadowhoof", vendorRu = "Курвелк Призрачное Копыто", vendorRuGenitive = "Курвелка Призрачное Копыто", map = 1413, x = 0.498, y = 0.302 },
 }
 

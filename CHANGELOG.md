@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- Updated one-time crafting orders to award 175, 225, and 300 reputation. The optional coin purse deduction now estimates 75 silver, 2 gold, and 4 gold 50 silver for Journeyman, Expert, and Artisan writs respectively.
+- Added a sortable completion indicator to Orders and order statistics. Each character's cache is populated from quest history at login and updated on turn-in. My Orders excludes completed writs from the remaining reputation total.
+- Added You're Hired! and Special Deliveries to the Reputation page, with objectives, rewards, and completion indicators for all three quests in the Shipping Label chain.
+- Added turn-in locations and map pins for 20 Artisan writs, bringing coverage to 147 of 150 orders.
+
 ## 1.3.0
 
 - Compare crafting orders by cost per 100 reputation. Optionally subtract the estimated coin purse payout from the total before comparing orders.

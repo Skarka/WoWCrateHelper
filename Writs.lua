@@ -4,9 +4,9 @@ local WCH = _G.CrateScout
 -- Quest IDs, objectives and available turn-ins checked against foreverbase.org/en/db/item/<writID>/.
 -- Item IDs provide localized names and icons from the client; English names are cache fallbacks.
 WCH.WritTiers = {
-    Journeyman = { envelopeID = 262888, reputation = 75, pouchID = 284584, estimatedPouchCopper = 3000 },
-    Expert = { envelopeID = 262889, reputation = 125, pouchID = 284585, estimatedPouchCopper = 6000 },
-    Artisan = { envelopeID = 262890, reputation = 200, pouchID = 284586, estimatedPouchCopper = 10000 },
+    Journeyman = { envelopeID = 262888, reputation = 175, pouchID = 284584, estimatedPouchCopper = 7500 },
+    Expert = { envelopeID = 262889, reputation = 225, pouchID = 284585, estimatedPouchCopper = 20000 },
+    Artisan = { envelopeID = 262890, reputation = 300, pouchID = 284586, estimatedPouchCopper = 45000 },
 }
 
 -- Keyed by the unsealed writ item ID. An absent turn-in means the destination is unverified.
@@ -121,50 +121,64 @@ WCH.Writs = {
     [264118] = { questID = 94318, tier = "Artisan", profession = "Alchemy", itemID = 13457, quantity = 1, name = "Greater Fire Protection Potion", turnIn = { type = "npc", id = 14437, name = "Gorzeeki Wildeyes" } },
     [264119] = { questID = 94319, tier = "Artisan", profession = "Alchemy", itemID = 9233, quantity = 1, name = "Draught of Detect Demon", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
     [264120] = { questID = 94320, tier = "Artisan", profession = "Alchemy", itemID = 9088, quantity = 1, name = "Gift of Arthas", turnIn = { type = "npc", id = 11706, name = "Adon" } },
-    [264121] = { questID = 94321, tier = "Artisan", profession = "Alchemy", itemID = 13513, quantity = 1, name = "Flask of Chromatic Resistance" },
+    [264121] = { questID = 94321, tier = "Artisan", profession = "Alchemy", itemID = 13513, quantity = 1, name = "Flask of Chromatic Resistance", turnIn = { type = "npc", id = 14348, name = "Earthcaller Franzahl" } },
     [264122] = { questID = 94322, tier = "Artisan", profession = "Alchemy", itemID = 3387, quantity = 1, name = "Limited Invulnerability Potion", turnIn = { type = "npc", id = 11805, name = "Jarund Stoutstrider" } },
     [264123] = { questID = 94323, tier = "Artisan", profession = "Alchemy", itemID = 18253, quantity = 1, name = "Major Rejuvenation Potion", turnIn = { type = "npc", id = 262024, name = "Kirala Fairgrass" } },
     [264124] = { questID = 94324, tier = "Artisan", profession = "Alchemy", itemID = 246948, quantity = 1, name = "Distilled Firewater", turnIn = { type = "npc", id = 262041, name = "Bor'dorc" } },
-    [264125] = { questID = 94325, tier = "Artisan", profession = "Blacksmithing", itemID = 12417, quantity = 1, name = "Radiant Circlet" },
+    [264125] = { questID = 94325, tier = "Artisan", profession = "Blacksmithing", itemID = 12417, quantity = 1, name = "Radiant Circlet", turnIn = { type = "npc", id = 11705, name = "Rayan Dawnrisen" } },
     [264126] = { questID = 94326, tier = "Artisan", profession = "Blacksmithing", itemID = 12416, quantity = 1, name = "Radiant Belt", turnIn = { type = "npc", id = 7363, name = "Kum'isha the Collector" } },
-    [264127] = { questID = 94327, tier = "Artisan", profession = "Blacksmithing", itemID = 7929, quantity = 1, name = "Orcish War Leggings" },
+    [264127] = { questID = 94327, tier = "Artisan", profession = "Blacksmithing", itemID = 7929, quantity = 1, name = "Orcish War Leggings", turnIn = { type = "npc", id = 257673, name = "Ugkragg" } },
     [264128] = { questID = 94328, tier = "Artisan", profession = "Blacksmithing", itemID = 7969, quantity = 1, name = "Mithril Spurs", turnIn = { type = "npc", id = 257750, name = "Calliard" } },
-    [264129] = { questID = 94329, tier = "Artisan", profession = "Blacksmithing", itemID = 12422, quantity = 1, name = "Imperial Plate Chest" },
+    [264129] = { questID = 94329, tier = "Artisan", profession = "Blacksmithing", itemID = 12422, quantity = 1, name = "Imperial Plate Chest", turnIn = { type = "npc", id = 261992, name = "Injured Soldier" } },
     [264130] = { questID = 94330, tier = "Artisan", profession = "Blacksmithing", itemID = 20549, quantity = 1, name = "Darkrune Gauntlets" },
-    [264131] = { questID = 94331, tier = "Artisan", profession = "Blacksmithing", itemID = 12775, quantity = 1, name = "Huge Thorium Battleaxe" },
-    [264132] = { questID = 94332, tier = "Artisan", profession = "Blacksmithing", itemID = 15872, quantity = 1, name = "Arcanite Skeleton Key" },
+    [264131] = { questID = 94331, tier = "Artisan", profession = "Blacksmithing", itemID = 12775, quantity = 1, name = "Huge Thorium Battleaxe", turnIn = { type = "npc", id = 261998, name = "Cenarion Hold Berserker" } },
+    [264132] = { questID = 94332, tier = "Artisan", profession = "Blacksmithing", itemID = 15872, quantity = 1, name = "Arcanite Skeleton Key", turnIn = { type = "npc", id = 262033, name = "Suspicious Adventurer" } },
     [264133] = { questID = 94333, tier = "Artisan", profession = "Blacksmithing", itemID = 7947, quantity = 1, name = "Ebon Shiv", turnIn = { type = "npc", id = 11185, name = "Xizzer Fizzbolt" } },
-    [264134] = { questID = 94334, tier = "Artisan", profession = "Engineering", itemID = 16023, quantity = 1, name = "Masterwork Target Dummy" },
+    [264134] = { questID = 94334, tier = "Artisan", profession = "Engineering", itemID = 16023, quantity = 1, name = "Masterwork Target Dummy", turnIn = { type = "npc", id = 11705, name = "Rayan Dawnrisen" } },
     [264135] = { questID = 94335, tier = "Artisan", profession = "Engineering", itemID = 10504, quantity = 1, name = "Green Lens", turnIn = { type = "npc", id = 7363, name = "Kum'isha the Collector" } },
-    [264136] = { questID = 94336, tier = "Artisan", profession = "Engineering", itemID = 15996, quantity = 1, name = "Lifelike Mechanical Toad" },
-    [264137] = { questID = 94337, tier = "Artisan", profession = "Engineering", itemID = 18645, quantity = 1, name = "Gnomish Alarm-O-Bot" },
-    [264138] = { questID = 94338, tier = "Artisan", profession = "Engineering", itemID = 18587, quantity = 1, name = "Goblin Jumper Cables XL" },
-    [264139] = { questID = 94339, tier = "Artisan", profession = "Engineering", itemID = 18232, quantity = 1, name = "Field Repair Bot 74A" },
+    [264136] = { questID = 94336, tier = "Artisan", profession = "Engineering", itemID = 15996, quantity = 1, name = "Lifelike Mechanical Toad", turnIn = { type = "npc", id = 257673, name = "Ugkragg" } },
+    [264137] = { questID = 94337, tier = "Artisan", profession = "Engineering", itemID = 18645, quantity = 1, name = "Gnomish Alarm-O-Bot", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
+    [264138] = { questID = 94338, tier = "Artisan", profession = "Engineering", itemID = 18587, quantity = 1, name = "Goblin Jumper Cables XL", turnIn = { type = "npc", id = 11038, name = "Caretaker Alen" } },
+    [264139] = { questID = 94339, tier = "Artisan", profession = "Engineering", itemID = 18232, quantity = 1, name = "Field Repair Bot 74A", turnIn = { type = "npc", id = 249235, name = "Kaylaena Springwhisper" } },
     [264140] = { questID = 94340, tier = "Artisan", profession = "Engineering", itemID = 18631, quantity = 1, name = "Truesilver Transformer", turnIn = { type = "npc", id = 15175, name = "Khur Hornstriker" } },
     [264141] = { questID = 94341, tier = "Artisan", profession = "Engineering", itemID = 10548, quantity = 1, name = "Sniper Scope", turnIn = { type = "npc", id = 262033, name = "Suspicious Adventurer" } },
-    [264142] = { questID = 94342, tier = "Artisan", profession = "Engineering", itemID = 21277, quantity = 1, name = "Tranquil Mechanical Yeti" },
+    [264142] = { questID = 94342, tier = "Artisan", profession = "Engineering", itemID = 21277, quantity = 1, name = "Tranquil Mechanical Yeti", turnIn = { type = "npc", id = 10305, name = "Umi Rumplesnicker" } },
     [264143] = { questID = 94343, tier = "Artisan", profession = "Leatherworking", itemID = 15087, quantity = 1, name = "Wicked Leather Pants" },
-    [264144] = { questID = 94344, tier = "Artisan", profession = "Leatherworking", itemID = 18258, quantity = 1, name = "Gordok Ogre Suit" },
-    [264145] = { questID = 94345, tier = "Artisan", profession = "Leatherworking", itemID = 15053, quantity = 1, name = "Volcanic Breastplate" },
+    [264144] = { questID = 94344, tier = "Artisan", profession = "Leatherworking", itemID = 18258, quantity = 1, name = "Gordok Ogre Suit", turnIn = { type = "npc", id = 7363, name = "Kum'isha the Collector" } },
+    [264145] = { questID = 94345, tier = "Artisan", profession = "Leatherworking", itemID = 15053, quantity = 1, name = "Volcanic Breastplate", turnIn = { type = "object", id = 619030, name = "Scorched Dwarf" } },
     [264146] = { questID = 94346, tier = "Artisan", profession = "Leatherworking", itemID = 15094, quantity = 1, name = "Runic Leather Headband", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
     [264147] = { questID = 94347, tier = "Artisan", profession = "Leatherworking", itemID = 15084, quantity = 1, name = "Wicked Leather Bracers", turnIn = { type = "npc", id = 11536, name = "Quartermaster Miranda Breechlock" } },
-    [264148] = { questID = 94348, tier = "Artisan", profession = "Leatherworking", itemID = 15075, quantity = 1, name = "Chimeric Vest" },
-    [264149] = { questID = 94349, tier = "Artisan", profession = "Leatherworking", itemID = 15080, quantity = 1, name = "Heavy Scorpid Helm" },
+    [264148] = { questID = 94348, tier = "Artisan", profession = "Leatherworking", itemID = 15075, quantity = 1, name = "Chimeric Vest", turnIn = { type = "npc", id = 14348, name = "Earthcaller Franzahl" } },
+    [264149] = { questID = 94349, tier = "Artisan", profession = "Leatherworking", itemID = 15080, quantity = 1, name = "Heavy Scorpid Helm", turnIn = { type = "npc", id = 12956, name = "Zannok Hidepiercer" } },
     [264150] = { questID = 94350, tier = "Artisan", profession = "Leatherworking", itemID = 15092, quantity = 1, name = "Runic Leather Bracers", turnIn = { type = "npc", id = 262016, name = "Fallen Adventurer" } },
-    [264151] = { questID = 94351, tier = "Artisan", profession = "Leatherworking", itemID = 15071, quantity = 1, name = "Frostsaber Boots" },
-    [264152] = { questID = 94352, tier = "Artisan", profession = "Tailoring", itemID = 14130, quantity = 1, name = "Wizardweave Turban" },
+    [264151] = { questID = 94351, tier = "Artisan", profession = "Leatherworking", itemID = 15071, quantity = 1, name = "Frostsaber Boots", turnIn = { type = "npc", id = 11183, name = "Blixxrak" } },
+    [264152] = { questID = 94352, tier = "Artisan", profession = "Tailoring", itemID = 14130, quantity = 1, name = "Wizardweave Turban", turnIn = { type = "npc", id = 11707, name = "Joy Ar'nareth" } },
     [264153] = { questID = 94353, tier = "Artisan", profession = "Tailoring", itemID = 14046, quantity = 1, name = "Runecloth Bag", turnIn = { type = "npc", id = 7363, name = "Kum'isha the Collector" } },
     [264154] = { questID = 94354, tier = "Artisan", profession = "Tailoring", itemID = 13864, quantity = 1, name = "Runecloth Boots", turnIn = { type = "npc", id = 14437, name = "Gorzeeki Wildeyes" } },
     [264155] = { questID = 94355, tier = "Artisan", profession = "Tailoring", itemID = 10036, quantity = 1, name = "Tuxedo Jacket", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
-    [264156] = { questID = 94356, tier = "Artisan", profession = "Tailoring", itemID = 14108, quantity = 1, name = "Felcloth Boots" },
+    [264156] = { questID = 94356, tier = "Artisan", profession = "Tailoring", itemID = 14108, quantity = 1, name = "Felcloth Boots", turnIn = { type = "npc", id = 11140, name = "Egan" } },
     [264157] = { questID = 94357, tier = "Artisan", profession = "Tailoring", itemID = 22251, quantity = 1, name = "Cenarion Herb Bag" },
     [264158] = { questID = 94358, tier = "Artisan", profession = "Tailoring", itemID = 10025, quantity = 1, name = "Shadoweave Mask", turnIn = { type = "npc", id = 15194, name = "Hermit Ortell" } },
-    [264159] = { questID = 94359, tier = "Artisan", profession = "Tailoring", itemID = 14141, quantity = 1, name = "Ghostweave Vest" },
+    [264159] = { questID = 94359, tier = "Artisan", profession = "Tailoring", itemID = 14141, quantity = 1, name = "Ghostweave Vest", turnIn = { type = "object", id = 642497, name = "An Old Tombstone" } },
     [264160] = { questID = 94360, tier = "Artisan", profession = "Tailoring", itemID = 21340, quantity = 1, name = "Soul Pouch", turnIn = { type = "npc", id = 262044, name = "Zelizax" } },
 }
 
 -- First listed spawn from foreverbase.org, keyed by the turn-in type and ID.
 WCH.WritLocations = {
+    ["object/642497"] = { map = 1422, x = 0.4988, y = 0.7750, ru = "" },
+    ["npc/11140"] = { map = 1423, x = 0.1445, y = 0.3374, ru = "" },
+    ["npc/11707"] = { map = 1447, x = 0.3002, y = 0.4014, ru = "" },
+    ["npc/11183"] = { map = 1452, x = 0.6167, y = 0.3783, ru = "" },
+    ["npc/12956"] = { map = 1451, x = 0.8200, y = 0.1774, ru = "" },
+    ["object/619030"] = { map = 1428, x = 0.8437, y = 0.2683, ru = "" },
+    ["npc/10305"] = { map = 1452, x = 0.6088, y = 0.3762, ru = "" },
+    ["npc/249235"] = { map = 1450, x = 0.6010, y = 0.6118, ru = "" },
+    ["npc/11038"] = { map = 1423, x = 0.7955, y = 0.6386, ru = "" },
+    ["npc/261998"] = { map = 1451, x = 0.5645, y = 0.3628, ru = "" },
+    ["npc/261992"] = { map = 1423, x = 0.6299, y = 0.4324, ru = "" },
+    ["npc/257673"] = { map = 1428, x = 0.3842, y = 0.3544, ru = "" },
+    ["npc/11705"] = { map = 1447, x = 0.3001, y = 0.4018, ru = "" },
+    ["npc/14348"] = { map = 1452, x = 0.5398, y = 0.9039, ru = "" },
     ["npc/10921"] = { map = 1448, x = 0.5090, y = 0.8160, ru = "Тарун Красное Перо" },
     ["npc/10922"] = { map = 1448, x = 0.5120, y = 0.8210, ru = "Грета Замшелое Копыто" },
     ["npc/10924"] = { map = 1448, x = 0.5100, y = 0.8160, ru = "Иви Росистая Листва" },
@@ -253,6 +267,34 @@ WCH.WritLocations = {
     ["npc/9619"] = { map = 1449, x = 0.7160, y = 0.7600, ru = "Землепроходец Торва" },
     ["object/642320"] = { map = 1431, x = 0.2630, y = 0.3620, ru = "Потрепанный ящик" },
 }
+
+local writQuestIDs = {}
+for _, writ in pairs(WCH.Writs) do
+    writQuestIDs[writ.questID] = true
+end
+
+function WCH:IsWritCompleted(questID)
+    return CrateScoutCompletedWrits and CrateScoutCompletedWrits[questID] == true
+end
+
+local completionEvents = CreateFrame("Frame")
+completionEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+completionEvents:RegisterEvent("QUEST_TURNED_IN")
+completionEvents:SetScript("OnEvent", function(frame, event, questID)
+    if type(CrateScoutCompletedWrits) ~= "table" then
+        CrateScoutCompletedWrits = {}
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        for id in pairs(writQuestIDs) do
+            if C_QuestLog.IsQuestFlaggedCompleted(id) then
+                CrateScoutCompletedWrits[id] = true
+            end
+        end
+        frame:UnregisterEvent("PLAYER_ENTERING_WORLD")
+    elseif writQuestIDs[questID] then
+        CrateScoutCompletedWrits[questID] = true
+    end
+end)
 
 -- Match the specific quest-starting scroll, not its sealed envelope or delivery goods.
 function WCH:HasWrit(id)

@@ -576,6 +576,7 @@ function UI:CreateWindow()
     local inventoryEvents = CreateFrame("Frame", nil, frame)
     inventoryEvents:RegisterEvent("BAG_UPDATE_DELAYED")
     inventoryEvents:RegisterEvent("QUEST_LOG_UPDATE")
+    inventoryEvents:RegisterEvent("QUEST_TURNED_IN")
     inventoryEvents:SetScript("OnEvent", function(owner)
         if owner.pending or not frame:IsShown() then return end
         owner.pending = true
@@ -758,6 +759,40 @@ end
 
 local REP_COLUMN_GAP, REP_ROW_INSET = 10, 8
 
+local function CreateCompletionIcon(cell)
+    local icon = CreateFrame("Frame", nil, cell)
+    icon:SetSize(20, 20)
+    icon:SetPoint("CENTER")
+    icon:EnableMouse(true)
+    icon.circle = icon:CreateTexture(nil, "BACKGROUND")
+    icon.circle:SetAllPoints()
+    icon.circle:SetTexture("Interface/CharacterFrame/TempPortraitAlphaMask")
+    icon.mark = icon:CreateTexture(nil, "ARTWORK")
+    icon.mark:SetSize(16, 16)
+    icon.mark:SetPoint("CENTER")
+    icon:SetScript("OnEnter", function(owner)
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+        GameTooltip:SetText(WCH:L(owner.completed and "Completed" or "Not completed"))
+        GameTooltip:Show()
+    end)
+    icon:SetScript("OnLeave", function(owner)
+        if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+    end)
+    return icon
+end
+
+local function SetCompletionIcon(icon, completed)
+    icon.completed = completed
+    if completed then
+        icon.circle:SetVertexColor(0.12, 0.42, 0.14)
+        icon.mark:SetTexture("Interface/RaidFrame/ReadyCheck-Ready")
+    else
+        icon.circle:SetVertexColor(0.48, 0.10, 0.10)
+        icon.mark:SetTexture("Interface/RaidFrame/ReadyCheck-NotReady")
+    end
+    if GameTooltip:IsOwned(icon) then icon:GetScript("OnEnter")(icon) end
+end
+
 local function LayoutReputationTable(panel)
     local width = panel.TableScroll:GetWidth()
     if width < 1 then return end
@@ -768,7 +803,7 @@ local function LayoutReputationTable(panel)
         pointsWidth = math.max(pointsWidth, GetTextWidth(row.Points))
     end
     pointsWidth = math.ceil(pointsWidth) + 4
-    local hintWidth = math.max(1, width - 2 * REP_ROW_INSET - 2 * REP_COLUMN_GAP - methodWidth - pointsWidth)
+    local hintWidth = math.max(1, width - 2 * REP_ROW_INSET - 3 * REP_COLUMN_GAP - 20 - methodWidth - pointsWidth)
     local height = 0
     for _, row in ipairs(panel.Rows) do
         row:SetWidth(width)
@@ -898,7 +933,7 @@ function UI:CreateReputationPanel(frame, sections)
             if preceding then
                 text:SetPoint("LEFT", preceding, "RIGHT", REP_COLUMN_GAP, 0)
             else
-                text:SetPoint("LEFT", row, "LEFT", REP_ROW_INSET, 0)
+                text:SetPoint("LEFT", row, "LEFT", REP_ROW_INSET + 20 + REP_COLUMN_GAP, 0)
             end
             text:SetJustifyH("LEFT")
             text:SetWordWrap(true)
@@ -912,6 +947,10 @@ function UI:CreateReputationPanel(frame, sections)
         return row
     end
     local header = Row(nil, 25, THEME.sidebar, "Method", "Reputation points", "What to do")
+    local statusHeader = CreateText(header, "|TInterface/RaidFrame/ReadyCheck-Ready:16:16|t", 12)
+    statusHeader:SetWidth(20)
+    statusHeader:SetJustifyH("CENTER")
+    statusHeader:SetPoint("LEFT", header, "LEFT", REP_ROW_INSET, 0)
     local pointsHeader = CreateFrame("Frame", nil, header)
     pointsHeader:SetAllPoints(header.Points)
     pointsHeader:EnableMouse(true)
@@ -924,8 +963,15 @@ function UI:CreateReputationPanel(frame, sections)
         if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
     end)
     panel.LabelRow = Row(header, 42, THEME.raised, "First crate’s shipping label", "+2 000", "")
-    panel.WritRow = Row(panel.LabelRow, 42, THEME.surface, "Craftsman's writs", "+75 / 125 / 200", "")
+    panel.HiredRow = Row(panel.LabelRow, 42, THEME.surface, "You're Hired!", "+3 000", "After Shipping Label, turn in 3 more stocked Waylaid Crates. Also awards 25 Merchant's Favor and a Sealed Journeyman's Writ.")
+    panel.DeliveriesRow = Row(panel.HiredRow, 42, THEME.raised, "Special Deliveries", "+4 000", "After You're Hired!, fulfill 3 Craftsman's Writs. Also awards 30 Merchant's Favor and a choice of a Journeyman, Expert, or Artisan writ.")
+    panel.WritRow = Row(panel.DeliveriesRow, 42, THEME.surface, "Craftsman's writs", "+175 / 225 / 300", "")
     panel.ReturnRow = Row(panel.WritRow, 42, THEME.raised, "Empty crate with a receipt", "+50", "")
+    for _, row in ipairs({panel.LabelRow, panel.HiredRow, panel.DeliveriesRow}) do
+        row.completion = CreateCompletionIcon(row)
+        row.completion:ClearAllPoints()
+        row.completion:SetPoint("LEFT", row, "LEFT", REP_ROW_INSET, 0)
+    end
     for _, row in ipairs({panel.LabelRow, panel.WritRow, panel.ReturnRow}) do
         row:SetHyperlinksEnabled(true)
         row:SetScript("OnHyperlinkClick", function(owner, link, text, button)
@@ -1002,11 +1048,21 @@ function UI:RefreshReputation()
     panel.Points:SetText(progress)
     panel.Remaining:SetText(remaining)
     panel.CampData = camp
+    for _, row in ipairs({panel.LabelRow, panel.HiredRow, panel.DeliveriesRow}) do
+        row.completion:SetShown(camp ~= nil)
+    end
     local labelHint, hint = "—", "—"
     if camp then
         local label = GetReputationItemLink(camp.labelItem, "Shipping Label")
         labelHint = WCH:L("Your first filled crate gives you %s. Use it to start the one-time reputation quest.", label)
-        local done = C_QuestLog.IsQuestFlaggedCompleted(camp.labelQuest)
+        local deliveriesDone = C_QuestLog.IsQuestFlaggedCompleted(camp.deliveriesQuest)
+        local hiredDone = deliveriesDone or C_QuestLog.IsQuestFlaggedCompleted(camp.hiredQuest)
+            or C_QuestLog.IsOnQuest(camp.deliveriesQuest)
+        local done = hiredDone or C_QuestLog.IsQuestFlaggedCompleted(camp.labelQuest)
+            or C_QuestLog.IsOnQuest(camp.hiredQuest)
+        SetCompletionIcon(panel.LabelRow.completion, done)
+        SetCompletionIcon(panel.HiredRow.completion, hiredDone)
+        SetCompletionIcon(panel.DeliveriesRow.completion, deliveriesDone)
         local recipient = "|cffffb347|Hcratescout:recipient|h[" .. WCH:L(camp.recipient) .. "]|h|r"
         labelHint = labelHint .. " " .. (done and WCH:L("Quest already completed.") or WCH:L("Deliver the label to %s.", recipient))
         local vendor = "|cffffb347|Hcratescout:vendor|h[" .. GetReceiptVendorName(camp, true) .. "]|h|r"
@@ -1240,7 +1296,19 @@ end
 local function CreateTableSortButton(header, key, label, justify, sort, refresh, fontSize)
     local button = CreateFrame("Button", nil, header)
     button:SetHeight(header:GetHeight())
-    button.Label = CreateLocalizedText(button, label, fontSize)
+    if key == "Completed" then
+        button.Label = CreateText(button, "|TInterface/RaidFrame/ReadyCheck-Ready:16:16|t", fontSize)
+        button:HookScript("OnEnter", function(owner)
+            GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+            GameTooltip:SetText(WCH:L(label))
+            GameTooltip:Show()
+        end)
+        button:HookScript("OnLeave", function(owner)
+            if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+        end)
+    else
+        button.Label = CreateLocalizedText(button, label, fontSize)
+    end
     button.Label:SetTextColor(unpack(THEME.muted))
     button.Arrow = button:CreateTexture(nil, "ARTWORK")
     button.Arrow:SetSize(TABLE_SORT_ARROW_SIZE, TABLE_SORT_ARROW_SIZE)
@@ -1250,7 +1318,7 @@ local function CreateTableSortButton(header, key, label, justify, sort, refresh,
         button.Arrow:SetPoint("RIGHT", button, "RIGHT")
         button.Label:SetPoint("RIGHT", button.Arrow, "LEFT", -TABLE_SORT_ARROW_GAP, 0)
     else
-        local offset = justify == "LEFT" and 0 or -5
+        local offset = (justify == "LEFT" or key == "Completed") and 0 or -5
         button.Label:SetPoint(justify, button, justify, offset, 0)
         button.Arrow:SetPoint("LEFT", button.Label, "RIGHT", TABLE_SORT_ARROW_GAP, 0)
     end
@@ -1274,6 +1342,11 @@ local function RefreshTableSortButtons(buttons, sort)
         local selected = sort.key == key
         local color = selected and THEME.text or THEME.muted
         button.Label:SetTextColor(unpack(color))
+        if key == "Completed" then
+            button.Label:SetShown(not selected)
+            button.Arrow:ClearAllPoints()
+            button.Arrow:SetPoint("CENTER")
+        end
         button.Arrow:SetShown(selected)
         if selected then
             button.Arrow:SetTexture(sort.descending and TABLE_SORT_ARROW_DOWN or TABLE_SORT_ARROW_UP)
@@ -1479,8 +1552,9 @@ local orderMenuIcons = {
 }
 local orderTiers = {"Journeyman", "Expert", "Artisan", "My writs"}
 local orderColumns = {
-    {key = "Writ", label = "Quest item", share = 0.28}, {key = "Item", label = "Deliver", share = 0.21},
-    {key = "Profession", label = "Profession", share = 0.12}, {key = "Destination", label = "Turn in at", share = 0.17},
+    {key = "Completed", label = "Completion", width = 28},
+    {key = "Writ", label = "Quest item", share = 0.32}, {key = "Item", label = "Deliver", share = 0.19},
+    {key = "Profession", label = "Profession", share = 0.12}, {key = "Destination", label = "Turn in at", share = 0.15},
     {key = "Rep", label = "Reputation", share = 0.09},
     {key = "Pouch", label = "Reward", share = 0.13},
 }
@@ -1546,7 +1620,7 @@ function UI:CreateOrdersPanel(frame, sections, AddNavigationIcon)
     p.header:SetHeight(26)
     StylePanel(p.header, unpack(THEME.sidebar))
     for _, col in ipairs(orderColumns) do
-        p.buttons[col.key] = CreateTableSortButton(p.header, col.key, col.label, "LEFT", self.OrderSort, function()
+        p.buttons[col.key] = CreateTableSortButton(p.header, col.key, col.label, col.key == "Completed" and "CENTER" or "LEFT", self.OrderSort, function()
             p.scroll:SetVerticalScroll(0)
             self:RefreshOrders()
         end, 12)
@@ -1563,10 +1637,11 @@ function UI:CreateOrdersPanel(frame, sections, AddNavigationIcon)
         p.content:SetWidth(w)
         local x = 0
         for _, col in ipairs(orderColumns) do
+            local columnWidth = col.width or (w - orderColumns[1].width) * col.share
             local b = p.buttons[col.key]
             b:SetPoint("LEFT", p.header, "LEFT", x+7, 0)
-            b:SetWidth(math.max(1, w*col.share-8))
-            x = x+w*col.share
+            b:SetWidth(math.max(1, columnWidth-8))
+            x = x+columnWidth
         end
     end)
 end
@@ -1609,6 +1684,7 @@ local function CreateOrderRow(p, index)
     for _, col in ipairs(orderColumns) do
         local cell = CreateFrame("Frame", nil, row)
         cell:SetHeight(32)
+        if col.key == "Completed" then cell.icon = CreateCompletionIcon(cell) end
         cell.text = CreateText(cell, "", 12)
         if col.key == "Item" or col.key == "Writ" then
             cell.icon = CreateIconButton(cell, 23, "item")
@@ -1632,10 +1708,11 @@ local function CreateOrderRow(p, index)
         local x = 0
         for _, col in ipairs(orderColumns) do
             local cell = row[col.key]
+            local columnWidth = col.width or (w - orderColumns[1].width) * col.share
             cell:SetPoint("LEFT", row, "LEFT", x+7, 0)
-            cell:SetWidth(math.max(1, w*col.share-8))
+            cell:SetWidth(math.max(1, columnWidth-8))
             cell:SetHeight(h)
-            x = x+w*col.share
+            x = x+columnWidth
         end
     end)
     row.Destination:SetHyperlinksEnabled(true)
@@ -1686,7 +1763,7 @@ function UI:RefreshOrders()
             local name = target and target.name or WCH:L("Unconfirmed")
             if loc and WCH.Locale == "ruRU" and loc.ru ~= "" then name = loc.ru end
             local rep = WCH.WritTiers[writ.tier].reputation
-            entries[#entries+1] = {id=id, catalogName=writ.name, owned=owned, writ=writ, location=loc, turnInName=name, Destination=zone and zone.name, Rep=rep, Pouch=WCH.WritTiers[writ.tier].estimatedPouchCopper,
+            entries[#entries+1] = {id=id, catalogName=writ.name, owned=owned, Completed=WCH:IsWritCompleted(writ.questID) and 1 or 0, writ=writ, location=loc, turnInName=name, Destination=zone and zone.name, Rep=rep, Pouch=WCH.WritTiers[writ.tier].estimatedPouchCopper,
                 Writ=WCH:GetLocalizedItemName(id),
                 Item=WCH:GetLocalizedItemName(writ.itemID, writ.name), Profession=WCH:L(writ.profession)}
         end
@@ -1705,7 +1782,9 @@ function UI:RefreshOrders()
     if p.tier == "My writs" then
         local reputation = 0
         for _, entry in ipairs(entries) do
-            reputation = reputation + entry.Rep
+            if entry.Completed == 0 then
+                reputation = reputation + entry.Rep
+            end
         end
         p.source:SetText(WCH:L("My orders: %d. Reputation for all turn-ins: %d", #entries, reputation))
     else
@@ -1731,6 +1810,7 @@ function UI:RefreshOrders()
         row:SetBackdropBorderColor(unpack(focused and THEME.orange or THEME.border))
         row.Writ.icon.itemID = e.id
         row.Writ.icon.IconTexture:SetTexture(GetItemIcon(e.id) or "Interface/Icons/INV_Misc_QuestionMark")
+        SetCompletionIcon(row.Completed.icon, e.Completed == 1)
         row.Writ.text:SetText(WCH:ColorItemName(e.id, e.Writ) .. writMark)
         row.Item.icon.itemID = e.writ.itemID
         row.Item.icon.IconTexture:SetTexture(GetItemIcon(e.writ.itemID) or "Interface/Icons/INV_Misc_QuestionMark")
@@ -1766,6 +1846,7 @@ local SUMMARY_COLUMNS = {
     { key = "UnitReward", label = "Per 1 %s", width = 104, justify = "RIGHT" },
 }
 local writColumns = {
+    {key="Completed", label="Completion", sort="Completed", justify="CENTER", width=20},
     {key="Name", label="Writ", sort="name", justify="LEFT"},
     {key="GoodsName", label="Delivery item", sort="goodsName", justify="LEFT", optional=true},
     {key="Scroll", label="Scroll price", sort="scroll", justify="RIGHT", width=93, optional=true},
@@ -2008,7 +2089,11 @@ local function CreateWritPriceRow(p,index)
     row.Actions = CreateFrame("Frame", nil, row)
     row.Actions:SetHeight(24)
     for _, column in ipairs(writColumns) do
-        if column.key ~= "Actions" and column.key ~= "Name" then
+        if column.key == "Completed" then
+            row.Completed = CreateFrame("Frame", nil, row)
+            row.Completed:SetHeight(24)
+            row.Completed.icon = CreateCompletionIcon(row.Completed)
+        elseif column.key ~= "Actions" and column.key ~= "Name" then
             local cell = CreateText(row, "", column.key == "UnitReward" and 15 or 13)
             cell:SetJustifyH(column.justify)
             row[column.key] = cell
@@ -2083,7 +2168,7 @@ function UI:RefreshWritPrices(reset)
             local rep = tier.reputation
             local total = goods and scroll and (goods + scroll)
             if total and includeReward then total = total - tier.estimatedPouchCopper end
-            entries[#entries+1]={id=id,catalogName=w.name,name=WCH:GetLocalizedItemName(id),goodsName=WCH:GetLocalizedItemName(w.itemID,w.name),owned=owned,scroll=scroll,goods=goods,total=total,rep=rep,
+            entries[#entries+1]={id=id,catalogName=w.name,name=WCH:GetLocalizedItemName(id),goodsName=WCH:GetLocalizedItemName(w.itemID,w.name),Completed=WCH:IsWritCompleted(w.questID) and 1 or 0,owned=owned,scroll=scroll,goods=goods,total=total,rep=rep,
                 zone=zone and zone.name, rate=total and total*100/rep, source=saved and saved.unconfirmed and WCH:L("Unconfirmed") or saved and saved.missingLots and WCH:L("No exact lots") or total and WCH:L(saved.exact and "By lots" or "Estimate")}
         end
     end
@@ -2112,6 +2197,7 @@ function UI:RefreshWritPrices(reset)
         row.icon.itemID = e.id
         row.icon.IconTexture:SetTexture(GetItemIcon(e.id) or "Interface/Icons/INV_Misc_QuestionMark")
         local writ = WCH.Writs[e.id]
+        SetCompletionIcon(row.Completed.icon, e.Completed == 1)
         row.Name:SetText(WCH:ColorItemName(e.id,e.name) .. writMark .. (row.GoodsName:IsShown() and "" or goodsMark))
         local quantity = writ.quantity > 1 and (" ×"..writ.quantity) or ""
         row.goodsIcon.itemID = writ.itemID
