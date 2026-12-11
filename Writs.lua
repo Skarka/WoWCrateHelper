@@ -130,7 +130,7 @@ WCH.Writs = {
     [264127] = { questID = 94327, tier = "Artisan", profession = "Blacksmithing", itemID = 7929, quantity = 1, name = "Orcish War Leggings", turnIn = { type = "npc", id = 257673, name = "Ugkragg" } },
     [264128] = { questID = 94328, tier = "Artisan", profession = "Blacksmithing", itemID = 7969, quantity = 1, name = "Mithril Spurs", turnIn = { type = "npc", id = 257750, name = "Calliard" } },
     [264129] = { questID = 94329, tier = "Artisan", profession = "Blacksmithing", itemID = 12422, quantity = 1, name = "Imperial Plate Chest", turnIn = { type = "npc", id = 261992, name = "Injured Soldier" } },
-    [264130] = { questID = 94330, tier = "Artisan", profession = "Blacksmithing", itemID = 20549, quantity = 1, name = "Darkrune Gauntlets" },
+    [264130] = { questID = 94330, tier = "Artisan", profession = "Blacksmithing", itemID = 20549, quantity = 1, name = "Darkrune Gauntlets", turnIn = { type = "quest", id = 94330, name = "53.9, 89.9" } },
     [264131] = { questID = 94331, tier = "Artisan", profession = "Blacksmithing", itemID = 12775, quantity = 1, name = "Huge Thorium Battleaxe", turnIn = { type = "npc", id = 261998, name = "Cenarion Hold Berserker" } },
     [264132] = { questID = 94332, tier = "Artisan", profession = "Blacksmithing", itemID = 15872, quantity = 1, name = "Arcanite Skeleton Key", turnIn = { type = "npc", id = 262033, name = "Suspicious Adventurer" } },
     [264133] = { questID = 94333, tier = "Artisan", profession = "Blacksmithing", itemID = 7947, quantity = 1, name = "Ebon Shiv", turnIn = { type = "npc", id = 11185, name = "Xizzer Fizzbolt" } },
@@ -143,7 +143,7 @@ WCH.Writs = {
     [264140] = { questID = 94340, tier = "Artisan", profession = "Engineering", itemID = 18631, quantity = 1, name = "Truesilver Transformer", turnIn = { type = "npc", id = 15175, name = "Khur Hornstriker" } },
     [264141] = { questID = 94341, tier = "Artisan", profession = "Engineering", itemID = 10548, quantity = 1, name = "Sniper Scope", turnIn = { type = "npc", id = 262033, name = "Suspicious Adventurer" } },
     [264142] = { questID = 94342, tier = "Artisan", profession = "Engineering", itemID = 21277, quantity = 1, name = "Tranquil Mechanical Yeti", turnIn = { type = "npc", id = 10305, name = "Umi Rumplesnicker" } },
-    [264143] = { questID = 94343, tier = "Artisan", profession = "Leatherworking", itemID = 15087, quantity = 1, name = "Wicked Leather Pants" },
+    [264143] = { questID = 94343, tier = "Artisan", profession = "Leatherworking", itemID = 15087, quantity = 1, name = "Wicked Leather Pants", turnIn = { type = "npc", id = 257425, name = "Ziv'al" } },
     [264144] = { questID = 94344, tier = "Artisan", profession = "Leatherworking", itemID = 18258, quantity = 1, name = "Gordok Ogre Suit", turnIn = { type = "npc", id = 7363, name = "Kum'isha the Collector" } },
     [264145] = { questID = 94345, tier = "Artisan", profession = "Leatherworking", itemID = 15053, quantity = 1, name = "Volcanic Breastplate", turnIn = { type = "object", id = 619030, name = "Scorched Dwarf" } },
     [264146] = { questID = 94346, tier = "Artisan", profession = "Leatherworking", itemID = 15094, quantity = 1, name = "Runic Leather Headband", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
@@ -157,7 +157,7 @@ WCH.Writs = {
     [264154] = { questID = 94354, tier = "Artisan", profession = "Tailoring", itemID = 13864, quantity = 1, name = "Runecloth Boots", turnIn = { type = "npc", id = 14437, name = "Gorzeeki Wildeyes" } },
     [264155] = { questID = 94355, tier = "Artisan", profession = "Tailoring", itemID = 10036, quantity = 1, name = "Tuxedo Jacket", turnIn = { type = "npc", id = 257743, name = "Hastings" } },
     [264156] = { questID = 94356, tier = "Artisan", profession = "Tailoring", itemID = 14108, quantity = 1, name = "Felcloth Boots", turnIn = { type = "npc", id = 11140, name = "Egan" } },
-    [264157] = { questID = 94357, tier = "Artisan", profession = "Tailoring", itemID = 22251, quantity = 1, name = "Cenarion Herb Bag" },
+    [264157] = { questID = 94357, tier = "Artisan", profession = "Tailoring", itemID = 22251, quantity = 1, name = "Cenarion Herb Bag", turnIn = { type = "npc", id = 258908, name = "Noruu" } },
     [264158] = { questID = 94358, tier = "Artisan", profession = "Tailoring", itemID = 10025, quantity = 1, name = "Shadoweave Mask", turnIn = { type = "npc", id = 15194, name = "Hermit Ortell" } },
     [264159] = { questID = 94359, tier = "Artisan", profession = "Tailoring", itemID = 14141, quantity = 1, name = "Ghostweave Vest", turnIn = { type = "object", id = 642497, name = "An Old Tombstone" } },
     [264160] = { questID = 94360, tier = "Artisan", profession = "Tailoring", itemID = 21340, quantity = 1, name = "Soul Pouch", turnIn = { type = "npc", id = 262044, name = "Zelizax" } },
@@ -165,6 +165,9 @@ WCH.Writs = {
 
 -- First listed spawn from foreverbase.org, keyed by the turn-in type and ID.
 WCH.WritLocations = {
+    ["quest/94330"] = { map = 1452, x = 0.5390, y = 0.8990, ru = "" },
+    ["npc/258908"] = { map = 2482, x = 0.6890, y = 0.5070, ru = "" },
+    ["npc/257425"] = { map = 1447, x = 0.5250, y = 0.2210, ru = "" },
     ["object/642497"] = { map = 1422, x = 0.4988, y = 0.7750, ru = "" },
     ["npc/11140"] = { map = 1423, x = 0.1445, y = 0.3374, ru = "" },
     ["npc/11707"] = { map = 1447, x = 0.3002, y = 0.4014, ru = "" },

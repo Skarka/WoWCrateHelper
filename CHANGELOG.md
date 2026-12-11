@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+- Crate and order purchases now account for items in your bags. Buy only the missing quantity, skip scrolls for active orders, and disable purchases for completed orders or when all required items are already available.
+- Added My Crates and a token balance on the Rewards page.
+- Added turn-in recipients and coordinates for the three remaining Artisan orders.
+
 ## 1.4.0
 
 - Updated one-time crafting orders to award 175, 225, and 300 reputation. The optional coin purse deduction now estimates 75 silver, 2 gold, and 4 gold 50 silver for Journeyman, Expert, and Artisan writs respectively.

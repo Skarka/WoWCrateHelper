@@ -85,6 +85,11 @@ function Auction:RefreshUI(message, pricesUpdated)
     end
 end
 
+local function MissingQuantity(itemID, quantity)
+    local count = C_Item and C_Item.GetItemCount or GetItemCount
+    return math.max(0, quantity - (count and count(itemID, false) or 0))
+end
+
 local function AddScanItem(items, byItemID, itemID, name, quantity, crateScan)
     local item = byItemID[itemID]
     if not item then
@@ -95,6 +100,11 @@ local function AddScanItem(items, byItemID, itemID, name, quantity, crateScan)
     if not item.quantitiesSeen[quantity] then
         item.quantitiesSeen[quantity] = true
         item.purchaseQuantities[#item.purchaseQuantities + 1] = quantity
+    end
+    local missing = MissingQuantity(itemID, quantity)
+    if missing > 0 and missing < quantity and not item.quantitiesSeen[missing] then
+        item.quantitiesSeen[missing] = true
+        item.purchaseQuantities[#item.purchaseQuantities + 1] = missing
     end
     if crateScan and not crateScan.items[itemID] then
         crateScan.items[itemID] = true
@@ -335,11 +345,15 @@ local function GetBestRecipe(crate)
     for _, recipe in ipairs(crate and crate.recipes or {}) do
         local offer = recipe.itemID and WCH:GetSavedPurchaseOffer(crate.name, recipe.itemID, recipe.quantity or 1)
         local cost = offer and tonumber(offer.totalPrice)
+        if not cost and recipe.itemID then
+            local unit = WCH:GetSavedPrice(crate.name, recipe.itemID)
+            cost = unit and unit * (recipe.quantity or 1)
+        end
         if cost and cost > 0 then
             if not bestCost or cost < bestCost then best, bestCost = recipe, cost end
         end
     end
-    return best
+    return best or (crate and #crate.recipes == 1 and crate.recipes[1])
 end
 
 function Auction:IsPurchaseScanFresh(crate)
@@ -381,6 +395,31 @@ GetPurchaseOffer = function(itemID, wanted, resultType, resultKey)
     return exact and { kind = "item", lots = exact.lots, totalPrice = exact.cost } or nil
 end
 
+function Auction:GetPurchaseSteps(crate, id)
+    local writ = id and WCH.Writs[id]
+    if writ and WCH:IsWritCompleted(writ.questID) then return end
+    local material = writ or GetBestRecipe(crate)
+    if not material then return end
+    local steps = {}
+    local function append(itemID, required, name)
+        local quantity = MissingQuantity(itemID, required)
+        if quantity == 0 then return true end
+        local offer
+        if crate then
+            offer = WCH:GetSavedPurchaseOffer(crate.name, itemID, quantity)
+        else
+            local offers = self.writOffer.offers[itemID]
+            offer = offers and offers[quantity]
+        end
+        if not offer then return false end
+        steps[#steps + 1] = {itemID=itemID, required=required, quantity=quantity,
+            name=WCH:GetLocalizedItemName(itemID, name), offer=offer}
+        return true
+    end
+    if not (writ and WCH:HasWrit(id)) and not append(id or crate.itemID, 1, crate and WCH:L(crate.name)) then return end
+    if append(material.itemID, material.quantity or 1, material.name) and #steps > 0 then return steps end
+end
+
 function Auction:StartPurchaseSequence(crate)
     if self.isScanning or self.purchaseFlow then return false end
     if not self:IsAuctionHouseOpen() then
@@ -394,19 +433,14 @@ function Auction:StartPurchaseSequence(crate)
         self:RefreshUI(WCH:Message("Scan is stale; scan again before buying."))
         return false
     end
-    local recipe = GetBestRecipe(crate)
-    local crateOffer = crate and WCH:GetSavedPurchaseOffer(crate.name, crate.itemID, 1)
-    local reagentOffer = recipe and WCH:GetSavedPurchaseOffer(crate.name, recipe.itemID, recipe.quantity or 1)
-    if not crate or not recipe or not crateOffer or not reagentOffer then
+    local steps = self:GetPurchaseSteps(crate)
+    if not steps then
         self:RefreshUI(WCH:Message("Scan did not find exact purchase quantities; scan prices again."))
         return false
     end
     self.purchaseFlow = {
         crate = crate,
-        steps = {
-            { itemID = crate.itemID, quantity = 1, name = WCH:GetLocalizedItemName(crate.itemID, WCH:L(crate.name)), offer = crateOffer },
-            { itemID = recipe.itemID, quantity = recipe.quantity or 1, name = WCH:GetLocalizedItemName(recipe.itemID, recipe.name) },
-        },
+        steps = steps,
         stepIndex = 1,
         phase = "offer",
     }
@@ -447,7 +481,7 @@ end
 
 function Auction:CanBuyWrit(id)
     local offer = self.writOffer
-    return offer and offer.id == id and GetTime() < offer.expires
+    return offer and offer.id == id and GetTime() < offer.expires and self:GetPurchaseSteps(nil, id) ~= nil
 end
 
 function Auction:BuyWrit(id)
@@ -456,14 +490,11 @@ function Auction:BuyWrit(id)
         if self.purchaseFlow.writID ~= id then return false end
     else
         if not self:CanBuyWrit(id) then return false end
-        local cached, writ = self.writOffer, WCH.Writs[id]
+        local cached = self.writOffer
+        local steps = self:GetPurchaseSteps(nil, id)
         self.writOffer = nil
-        local steps = {
-            {itemID=id, quantity=1, name=WCH:GetLocalizedItemName(id)},
-            {itemID=writ.itemID, quantity=writ.quantity, name=WCH:GetLocalizedItemName(writ.itemID)},
-        }
         self.purchaseFlow = {writID=id, steps=steps, step=steps[1], stepIndex=1,
-            phase="offer", offer=cached.offer, offerExpiresAt=cached.expires, lotIndex=1}
+            phase="offer", offer=steps[1].offer, offerExpiresAt=cached.expires, lotIndex=1}
     end
     return self:ConfirmPurchaseStep()
 end
@@ -518,6 +549,11 @@ function Auction:ConfirmPurchaseStep(crate)
         return false
     end
     local step, offer = flow.step, flow.offer
+    if MissingQuantity(step.itemID, step.required) ~= step.quantity
+        or (flow.writID and (WCH:IsWritCompleted(WCH.Writs[flow.writID].questID)
+            or (step.itemID == flow.writID and WCH:HasWrit(flow.writID)))) then
+        return self:CancelPurchase(WCH:Message("Scan is stale; scan again before buying."))
+    end
     flow.phase = "confirming"
     if offer.kind == "commodity" then
         local frame = AuctionHouseFrame
@@ -604,8 +640,8 @@ function Auction:OnPurchaseSucceeded(auctionID, isCommodity)
             return
         end
     end
-    if flow.stepIndex == 1 then
-        InvalidateFlowOffers(flow)
+    InvalidateFlowOffers(flow)
+    if flow.steps[flow.stepIndex + 1] then
         self:PrepareReagentPurchase(flow)
         return
     end
@@ -944,9 +980,8 @@ function Auction:FinishScan(generation)
         end
         if #scan.ids == 1 then
             local id = scan.ids[1]
-            local result = saved[id]
-            if result.exact and result.scroll and result.goods then
-                local cached = {id=id, offer=self.offerResults[id][1], expires=GetTime()+self.purchaseMaxAge}
+            if not self.batchScan then
+                local cached = {id=id, offers=self.offerResults, expires=GetTime()+self.purchaseMaxAge}
                 self.writOffer = cached
                 C_Timer.After(self.purchaseMaxAge, function()
                     if Auction.writOffer == cached then

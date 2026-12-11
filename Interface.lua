@@ -6,6 +6,14 @@ WCH.Interface = WCH.Interface or {}
 
 local UI = WCH.Interface
 
+local function MatchesCrateGroup(crate, group)
+    if group == "My crates" then
+        local count = C_Item and C_Item.GetItemCount or GetItemCount
+        return count and (count(crate.itemID, false) or 0) > 0
+    end
+    return crate.group == group
+end
+
 UI.SelectedGroup = "Apprentice"
 UI.SelectedCrate = nil
 UI.ScanMessage = nil
@@ -478,9 +486,10 @@ function UI:CreateWindow()
     local left = CreateFrame("Frame", nil, sections)
     left:SetPoint("TOPLEFT", cratesSection, "BOTTOMLEFT", 10, -2)
     self.LeftPanel = left
-    for index, group in ipairs(WCH.GroupOrder) do
+    for index = 1, #WCH.GroupOrder + 1 do
+        local group = WCH.GroupOrder[index] or "My crates"
         local tab = CreateLocalizedButton(left, SIDEBAR_WIDTH-24, 23, WCH.GroupNames[group] or group, "normal", "LEFT")
-        AddNavigationIcon(tab, "Interface/Icons/INV_Misc_QuestionMark")
+        AddNavigationIcon(tab, group == "My crates" and "Interface/Icons/INV_Misc_Bag_08" or "Interface/Icons/INV_Misc_QuestionMark")
         tab:SetPoint("TOPLEFT", 0, -(index-1)*25)
         tab:SetScript("OnClick", function() UI:SetSelectedGroup(group) end)
         self.TabButtons[group] = tab
@@ -601,9 +610,9 @@ function UI:CreateWindow()
         if auction.batchScan and auction.isScanning then auction:CancelScan(); return end
         local crates = {}
         for _, crate in ipairs(WCH.Crates) do
-            if crate.group == self.SelectedGroup then crates[#crates+1] = crate end
+            if MatchesCrateGroup(crate, self.SelectedGroup) then crates[#crates+1] = crate end
         end
-        auction:StartPriceScan(crates, true)
+        if #crates > 0 then auction:StartPriceScan(crates, true) end
     end)
     self.ScanStatus = CreateText(right, "", 12)
     self.ScanStatus:SetPoint("TOPRIGHT", scan, "BOTTOMRIGHT", 0, -4)
@@ -687,7 +696,7 @@ function UI:LayoutPanels(width, height)
     local cratesOpen = self.Page == "Details" and not self.submenuCollapsed
     local rewardsOpen = showingRewards and not self.submenuCollapsed
     local limit = math.max(24, height - SECTIONS_HEIGHT - 118)
-    local crateHeight = math.min(limit, #WCH.GroupOrder*25)
+    local crateHeight = math.min(limit, (#WCH.GroupOrder+1)*25)
     local rewardHeight = math.min(limit, #WCH.FavorRewardGroups*24-2)
     self.LeftPanel:SetSize(leftWidth-22, crateHeight)
     self.RewardCategoriesPanel:SetSize(SIDEBAR_WIDTH-22, rewardHeight)
@@ -820,14 +829,14 @@ local function LayoutReputationTable(panel)
     UpdateScrollBarVisibility(panel.TableScroll, panel.TableContent)
 end
 
-local function GetFavorIcon()
+local function GetFavorInfo()
     if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
         local info = C_CurrencyInfo.GetCurrencyInfo(3402)
-        if info and info.iconFileID then return info.iconFileID end
+        if info then return info.iconFileID, info.quantity end
     end
     if GetCurrencyInfo then
-        local _, _, icon = GetCurrencyInfo(3402)
-        if icon then return icon end
+        local _, quantity, icon = GetCurrencyInfo(3402)
+        return icon, quantity
     end
 end
 
@@ -1066,7 +1075,7 @@ function UI:RefreshReputation()
         local recipient = "|cffffb347|Hcratescout:recipient|h[" .. WCH:L(camp.recipient) .. "]|h|r"
         labelHint = labelHint .. " " .. (done and WCH:L("Quest already completed.") or WCH:L("Deliver the label to %s.", recipient))
         local vendor = "|cffffb347|Hcratescout:vendor|h[" .. GetReceiptVendorName(camp, true) .. "]|h|r"
-        local icon = GetFavorIcon() or "Interface/Icons/INV_Misc_Coin_01"
+        local icon = GetFavorInfo() or "Interface/Icons/INV_Misc_Coin_01"
         local favor = string.format("|Hcurrency:3402|h|T%s:14:14|t|h", tostring(icon))
         hint = WCH:L("Once you reach Friendly, buy a forged receipt from %s for 15 %s. Attach it to an empty crate and take the crate to %s.", vendor, favor, recipient)
     end
@@ -1363,6 +1372,20 @@ function UI:CreateRewardsPanel(frame, sections, addNavigationIcon)
     local title = CreateLocalizedText(panel, "Rewards for Merchant's Favor", 20)
     title:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -10)
 
+    local balance = CreateText(panel, "", 14)
+    balance:SetPoint("RIGHT", panel, "TOPRIGHT", -12, -22)
+    local function UpdateBalance()
+        local icon, quantity = GetFavorInfo()
+        balance:SetText(WCH:L("Available: %s", tostring(quantity or "—")) ..
+            " |T" .. (icon or "Interface/Icons/INV_Misc_Coin_01") .. ":16:16|t")
+    end
+    panel:HookScript("OnShow", UpdateBalance)
+    panel:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+    panel:SetScript("OnEvent", function(owner)
+        if owner:IsVisible() then UpdateBalance() end
+    end)
+    UpdateBalance()
+
     local categories = CreateFrame("Frame", nil, sections)
     categories:SetPoint("TOPLEFT", self.RewardsSectionButton, "BOTTOMLEFT", 10, -2)
     self.RewardCategoriesPanel = categories
@@ -1508,7 +1531,7 @@ function UI:RefreshRewards()
     end
     RefreshTableSortButtons(self.RewardSortButtons, sort)
     wipe(self.RewardRowsByItem)
-    local currencyIcon = GetFavorIcon() or "Interface/Icons/INV_Misc_Coin_01"
+    local currencyIcon = GetFavorInfo() or "Interface/Icons/INV_Misc_Coin_01"
     for index, reward in ipairs(items) do
         local row = self.RewardRows[index]
         if not row then
@@ -2353,10 +2376,10 @@ function UI:RefreshTabs()
 end
 
 local function SelectCrateForGroup(self, groupName)
-    if self.SelectedCrate and self.SelectedCrate.group == groupName then return end
+    if self.SelectedCrate and MatchesCrateGroup(self.SelectedCrate, groupName) then return end
     self.SelectedCrate = nil
     for _, crate in ipairs(WCH.Crates) do
-        if crate.group == groupName then
+        if MatchesCrateGroup(crate, groupName) then
             self.SelectedCrate = crate
             break
         end
@@ -2416,8 +2439,7 @@ local function GetIdlePurchaseState(auction, crate)
     if not auction:IsPurchaseScanFresh(crate) then
         return false, WCH:L("Scan is stale; scan again before buying."), true
     end
-    if not WCH:GetSavedPurchaseOffer(crate.name, crate.itemID, 1)
-        or not auction:GetBestPurchaseRecipe(crate) then
+    if not auction:GetPurchaseSteps(crate) then
         return false, WCH:L("Scan did not find exact purchase quantities; scan prices again.")
     end
     return true, WCH:L("Purchase scan ready")
@@ -2596,7 +2618,7 @@ function UI:RefreshSummary(resetScroll)
     local scanning = auction and auction.isScanning
     local auctionOpen = auction and auction:IsAuctionHouseOpen()
     local scanMessage = WCH:FormatMessage(self.ScanMessage)
-    local favorIcon = GetFavorIcon()
+    local favorIcon = GetFavorInfo()
     local favorTexture = favorIcon and string.format("|T%s:14:14|t", tostring(favorIcon))
     local buttons = EnsureSummarySortButtons(self)
     LayoutStatColumns(self.SummaryTableHeader,self.SummaryTableHeader,self.CrateHeaderCells,false,crateColumns)
@@ -2857,14 +2879,14 @@ function UI:RefreshDetails()
         header.actions = actions
         self.ReagentColumns = header
     end
-    local icon = GetFavorIcon()
+    local icon = GetFavorInfo()
     local token = icon and ("|T"..icon..":14:14|t") or WCH:L("reward")
     header.Buttons[6].Label:SetText(WCH:L("Per 1 %s",token))
     RefreshTableSortButtons(header.Buttons,self.ReagentSort)
     local groups = {}
     local count = C_Item and C_Item.GetItemCount or GetItemCount
     for _,crate in ipairs(WCH.Crates) do
-        if crate.group == self.SelectedGroup then
+        if MatchesCrateGroup(crate, self.SelectedGroup) then
             local cratePrice = GetCrateCostData(crate)
             local recipes = {}
             local owned = count and (count(crate.itemID,false) or 0) > 0
@@ -2898,10 +2920,14 @@ function UI:RefreshDetails()
     local auction = WCH.Auction
     local open = auction:IsAuctionHouseOpen()
     local busy = auction.isScanning or auction.purchaseFlow
-    self.ScanButton:SetEnabled(open and (not busy or auction.batchScan ~= nil))
+    self.ScanButton:SetEnabled(open and ((#groups > 0 and not busy) or auction.batchScan ~= nil))
     self.ScanButton:SetText(WCH:L(auction.batchScan and "Cancel scan all" or "Scan all prices"))
     local message = auction.batchScan and auction.batchStatus or self.ScanMessage
-    self.ScanStatus:SetText(open and (WCH:FormatMessage(message) or "") or WCH:L("Open the Auction House before scanning."))
+    if self.SelectedGroup == "My crates" and #groups == 0 and not busy then
+        self.ScanStatus:SetText(WCH:L("No crates in your bags."))
+    else
+        self.ScanStatus:SetText(open and (WCH:FormatMessage(message) or "") or WCH:L("Open the Auction House before scanning."))
+    end
     local n = 0
     local focusRow
     local function render(group,entry)
